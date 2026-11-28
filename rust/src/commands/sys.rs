@@ -43,59 +43,78 @@ pub fn print_padded2(val: u32, pad: bool) {
     }
 }
 
-pub fn run_elf_binary(name: &str, verbose: bool) -> bool {
-    let path = if name.contains('/') {
-        format!("{}", name)
-    } else {
-        format!("/bin/{}", name)
-    };
-    let Some(image) = crate::vfs::read_file(&path) else {
+pub fn resolve_binary(name: &str) -> Option<(alloc::string::String, alloc::vec::Vec<u8>)> {
+    if name.contains('/') {
+        let data = crate::vfs::read_file(name)?;
+        return Some((format!("{}", name), data));
+    }
+
+    let path_env = crate::commands::get_env("PATH").unwrap_or("/bin");
+    for dir in path_env.split(':') {
+        if dir.is_empty() {
+            continue;
+        }
+        let candidate = if dir == "/" {
+            format!("/{}", name)
+        } else {
+            format!("{}/{}", dir.trim_end_matches('/'), name)
+        };
+        if let Some(data) = crate::vfs::read_file(&candidate) {
+            return Some((candidate, data));
+        }
+    }
+    None
+}
+
+pub fn run_elf_binary(name: &str, verbose: bool) -> i32 {
+    let Some((path, image)) = resolve_binary(name) else {
         if verbose {
             print_colored!(Color::LightRed, Color::Black, "Error: ");
-            println!("'{}' not found.", path);
+            println!("'{}' not found in PATH.", name);
         }
-        return false;
+        return 127;
     };
 
     match crate::process::spawn_elf(&image, name) {
         Ok(pid) => {
             if verbose {
-                println!("Started '{}' (pid {}), waiting for exit...", name, pid);
+                println!("Started '{}' ({}, pid {}), waiting for exit...", name, path, pid);
             }
             let code = crate::process::wait_kernel(pid);
             if verbose && code >= 0 {
                 println!("'{}' finished with exit code {}.", name, code);
             }
-            true
+            code
         }
         Err(err) => {
             print_colored!(Color::LightRed, Color::Black, "Error: ");
             println!("failed to start '{}' (errno {}).", name, -err);
-            false
+            1
         }
     }
 }
 
-pub fn cmd_run(args: &str) {
+pub fn cmd_run(args: &str) -> i32 {
     let name = args.trim();
     if name.is_empty() {
-        println!("Usage: run <program>  (programs live in /bin)");
-        return;
+        println!("Usage: run <program>  (programs live in $PATH)");
+        return 1;
     }
-    let _ = run_elf_binary(name, true);
+    run_elf_binary(name, true)
 }
 
-pub fn cmd_sleep(args: &str) {
+pub fn cmd_sleep(args: &str) -> i32 {
     let ticks = match args.trim().parse::<u32>() {
         Ok(ticks) if ticks > 0 => ticks,
         _ => {
             print_colored!(Color::LightRed, Color::Black, "Usage: ");
             println!("sleep <ticks>");
-            return;
+            return 1;
         }
     };
 
     crate::process::sleep(ticks);
+    0
 }
 
 pub fn cmd_syscall_test() {
