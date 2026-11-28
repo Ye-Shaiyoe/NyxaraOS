@@ -9,7 +9,7 @@ ENTRY(_start)
 
 SECTIONS
 {
-    . = 0x10000;
+    . = 0x200000;
     kernel_start = .;
 
     .text : ALIGN(4K)
