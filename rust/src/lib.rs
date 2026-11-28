@@ -22,6 +22,7 @@ pub mod pmm;
 pub mod process;
 pub mod serial;
 pub mod shell;
+pub mod shell_lang;
 pub mod syscall;
 pub mod vfs;
 pub mod vga;
