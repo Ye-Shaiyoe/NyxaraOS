@@ -138,6 +138,19 @@ fn sys_read(fd: i32, buf: *mut u8, count: usize) -> i32 {
         return 0;
     }
     if fd == 0 {
+        if crate::commands::has_pipe_stdin() {
+            let mut kbuf = [0u8; 512];
+            let limit = count.min(kbuf.len());
+            let n = crate::commands::read_pipe_stdin(&mut kbuf[..limit]);
+            for i in 0..n {
+                if let Some(phys) = crate::vmm::get_phys_addr(buf as usize + i) {
+                    unsafe { (phys as *mut u8).write_volatile(kbuf[i]) };
+                } else {
+                    return if i > 0 { i as i32 } else { EFAULT };
+                }
+            }
+            return n as i32;
+        }
         let mut read_bytes = 0;
         while read_bytes < count {
             if unsafe { keyboard_has_char() } {
@@ -200,12 +213,14 @@ fn sys_write(fd: i32, buf: *const u8, count: usize) -> i32 {
                 break;
             }
         }
-        if let Ok(s) = core::str::from_utf8(&bytes) {
-            crate::print!("{}", s);
-            crate::log!("[Syscall stdout] {}", s);
-        } else {
-            for &b in &bytes {
-                crate::print!("{}", b as char);
+        if !crate::vga::write_capture_bytes(&bytes) {
+            if let Ok(s) = core::str::from_utf8(&bytes) {
+                crate::print!("{}", s);
+                crate::log!("[Syscall stdout] {}", s);
+            } else {
+                for &b in &bytes {
+                    crate::print!("{}", b as char);
+                }
             }
         }
         return bytes.len() as i32;
