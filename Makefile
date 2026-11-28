@@ -37,7 +37,6 @@ C_FLAGS    := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
 RUST_TARGET:= i686-unknown-linux-gnu
 RUST_FLAGS := --target $(RUST_TARGET) --crate-type staticlib -C panic=abort \
               -C relocation-model=static -C opt-level=2 \
-              -C target-feature=-sse,-sse2,-sse4.1,-sse4.2,-avx \
               -C llvm-args=-stackrealign
 LD_FLAGS   := -m elf_i386 -T linker.ld -nostdlib
 
@@ -66,7 +65,7 @@ RUST_SRCS := $(shell find $(RUST_DIR)/src fs -name '*.rs')
 # Default Target
 all: $(OS_IMAGE) $(DISK_IMG)
 
-.PHONY: test-line-editor test-vfs
+.PHONY: test-line-editor test-vfs test-shell
 
 test-line-editor: | $(BUILD_DIR)
 	$(RUSTC) --edition 2021 --test tests/line_editor_test.rs -o $(BUILD_DIR)/line_editor_tests
@@ -75,6 +74,10 @@ test-line-editor: | $(BUILD_DIR)
 test-vfs: | $(BUILD_DIR)
 	$(RUSTC) --edition 2021 --test tests/vfs_test.rs -o $(BUILD_DIR)/vfs_tests
 	$(BUILD_DIR)/vfs_tests
+
+test-shell: | $(BUILD_DIR)
+	$(RUSTC) --edition 2021 --test tests/shell_test.rs -o $(BUILD_DIR)/shell_tests
+	$(BUILD_DIR)/shell_tests
 
 # Ensure build directory exists
 $(BUILD_DIR):
