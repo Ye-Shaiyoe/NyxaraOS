@@ -1,5 +1,34 @@
+use alloc::vec::Vec;
+use core::cell::UnsafeCell;
 use core::fmt::{self, Write};
 use crate::framebuffer;
+
+struct SafeCapture(UnsafeCell<Option<Vec<u8>>>);
+unsafe impl Sync for SafeCapture {}
+
+static CAPTURE_BUF: SafeCapture = SafeCapture(UnsafeCell::new(None));
+
+pub fn begin_capture() {
+    unsafe {
+        *CAPTURE_BUF.0.get() = Some(Vec::new());
+    }
+}
+
+pub fn end_capture() -> Vec<u8> {
+    unsafe { (*CAPTURE_BUF.0.get()).take().unwrap_or_default() }
+}
+
+pub fn is_capturing() -> bool {
+    unsafe { (*CAPTURE_BUF.0.get()).is_some() }
+}
+
+pub fn write_capture_bytes(bytes: &[u8]) -> bool {
+    if let Some(buf) = unsafe { (*CAPTURE_BUF.0.get()).as_mut() } {
+        buf.extend_from_slice(bytes);
+        return true;
+    }
+    false
+}
 
 extern "C" {
     fn vga_putchar(c: u8);
@@ -67,6 +96,9 @@ pub struct VgaWriter;
 
 impl Write for VgaWriter {
     fn write_str(&mut self, s: &str) -> fmt::Result {
+        if write_capture_bytes(s.as_bytes()) {
+            return Ok(());
+        }
         for byte in s.bytes() {
             if framebuffer::is_active() {
                 framebuffer::putchar(byte);
@@ -81,6 +113,9 @@ impl Write for VgaWriter {
 // ── Color control ─────────────────────────────────────────────────────────────
 
 pub fn set_color(fg: Color, bg: Color) {
+    if is_capturing() {
+        return;
+    }
     if framebuffer::is_active() {
         framebuffer::set_color(fg.to_rgb(), bg.to_rgb());
     } else {
@@ -96,6 +131,9 @@ pub fn make_color(fg: Color, bg: Color) -> u8 {
 // ── Screen operations ─────────────────────────────────────────────────────────
 
 pub fn clear_screen() {
+    if is_capturing() {
+        return;
+    }
     if framebuffer::is_active() {
         framebuffer::clear_screen();
     } else {
@@ -131,6 +169,9 @@ pub fn set_cursor(x: usize, y: usize) {
 }
 
 pub fn putchar(c: u8) {
+    if write_capture_bytes(&[c]) {
+        return;
+    }
     if framebuffer::is_active() {
         framebuffer::putchar(c);
     } else {
