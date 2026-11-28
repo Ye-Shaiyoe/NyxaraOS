@@ -59,7 +59,6 @@ void kmain(boot_info_t* boot_info) {
     __asm__ volatile (
         "movl $0x00140000, %%esp\n\t"
         "andl $0xFFFFFFF0, %%esp\n\t"
-        "subl $12, %%esp\n\t"
         "call nyxara_rust_main\n\t"
         : : : "memory"
     );
