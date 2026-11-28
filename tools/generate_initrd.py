@@ -14,9 +14,12 @@ NYXC_BIN = os.path.join(NYXARA_ROOT, "..", "NyxC", "target", "debug", "nyxc")
 os.makedirs(BUILD_DIR, exist_ok=True)
 
 # 1. Compile NyxC if not built
-if not os.path.exists(NYXC_BIN):
-    print("[tools] Building NyxC compiler...")
-    res = subprocess.run(["cargo", "build", "--manifest-path", NYXC_MANIFEST], check=True)
+if os.path.exists(NYXC_MANIFEST):
+    if not os.path.exists(NYXC_BIN):
+        print("[tools] Building NyxC compiler...")
+        res = subprocess.run(["cargo", "build", "--manifest-path", NYXC_MANIFEST], check=True)
+else:
+    print(f"[tools] Notice: NyxC not found at {NYXC_MANIFEST}, skipping NyxC programs.")
 
 # 2. Discover all .nyx files in ../NyxC and ../NyxC/Learning-NyxC
 nyx_search_patterns = [
@@ -25,8 +28,9 @@ nyx_search_patterns = [
 ]
 
 nyx_files = []
-for pattern in nyx_search_patterns:
-    nyx_files.extend(glob.glob(pattern))
+if os.path.exists(NYXC_BIN):
+    for pattern in nyx_search_patterns:
+        nyx_files.extend(glob.glob(pattern))
 
 nyx_files = sorted(set(nyx_files))
 
