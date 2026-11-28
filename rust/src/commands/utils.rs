@@ -2,6 +2,7 @@ use crate::vga::{self, Color};
 use crate::{print, println, print_colored, logln};
 use crate::{mouse, framebuffer};
 use alloc::format;
+use alloc::string::String;
 
 extern "C" {
     fn timer_get_uptime_seconds() -> u32;
@@ -50,7 +51,12 @@ pub fn cmd_help() {
     println!("  mway <file>       - Open full-screen text editor (Ctrl+S save, Ctrl+Q exit)");
     println!("  vmm [info|test]   - Virtual Memory Manager & x86 Paging status/tests");
     println!("  syscall           - Test Unix int 0x80 system call");
-    println!("  echo <text>       - Print text to screen");
+    println!("  echo [-n] <text>  - Print text to screen");
+    println!("  env / export / unset - Manage shell environment variables");
+    println!("  alias / unalias   - Define or remove command shortcuts");
+    println!("  grep / head / tail / wc / sort / uniq / tee - Text filters");
+    println!("  test / [ ] / true / false - Evaluate conditions & exit codes");
+    println!("  Shell syntax      - Quotes (' \"), $VAR/$?, |, >, >>, <, ;, &&, ||");
     println!("  color <fg> <bg>   - Change console color (0..15)");
     println!("  calc <a op b>     - Integer calculator");
     println!("  ifconfig [args]   - Display/configure network interface eth0");
@@ -81,11 +87,16 @@ pub fn cmd_about() {
     println!("Target Model : Unix-like OS with POSIX roadmap");
 }
 
-pub fn cmd_echo(args: &str) {
-    println!("{}", args);
+pub fn cmd_echo(args: &[String]) -> i32 {
+    if args.first().map(|s| s.as_str()) == Some("-n") {
+        crate::print!("{}", args[1..].join(" "));
+    } else {
+        println!("{}", args.join(" "));
+    }
+    0
 }
 
-pub fn cmd_color(args: &str) {
+pub fn cmd_color(args: &str) -> i32 {
     let mut parts = args.split_whitespace();
     let fg_str = parts.next();
     let bg_str = parts.next();
@@ -95,7 +106,7 @@ pub fn cmd_color(args: &str) {
             if fg_num < 16 && bg_num < 16 {
                 vga::set_color(Color::from_u8(fg_num), Color::from_u8(bg_num));
                 println!("Color updated: fg={}, bg={}", fg_num, bg_num);
-                return;
+                return 0;
             }
         }
     }
@@ -104,9 +115,10 @@ pub fn cmd_color(args: &str) {
     println!("color <fg:0-15> <bg:0-15>");
     println!("Colors: 0:Black, 1:Blue, 2:Green, 3:Cyan, 4:Red, 5:Magenta, 6:Brown, 7:LGray,");
     println!("        8:DGray, 9:LBlue, 10:LGreen, 11:LCyan, 12:LRed, 13:LMagenta, 14:Yellow, 15:White");
+    1
 }
 
-pub fn cmd_calc(args: &str) {
+pub fn cmd_calc(args: &str) -> i32 {
     let mut parts = args.split_whitespace();
     let a_str = parts.next();
     let op_str = parts.next();
@@ -122,7 +134,7 @@ pub fn cmd_calc(args: &str) {
                     if b == 0 {
                         print_colored!(Color::LightRed, Color::Black, "Error: ");
                         println!("Division by zero!");
-                        return;
+                        return 1;
                     }
                     Some(a / b)
                 }
@@ -130,7 +142,7 @@ pub fn cmd_calc(args: &str) {
                     if b == 0 {
                         print_colored!(Color::LightRed, Color::Black, "Error: ");
                         println!("Modulo by zero!");
-                        return;
+                        return 1;
                     }
                     Some(a % b)
                 }
@@ -140,13 +152,14 @@ pub fn cmd_calc(args: &str) {
             if let Some(val) = res {
                 print_colored!(Color::LightGreen, Color::Black, "Result: ");
                 println!("{} {} {} = {}", a, op, b, val);
-                return;
+                return 0;
             }
         }
     }
 
     print_colored!(Color::LightRed, Color::Black, "Usage: ");
     println!("calc <num1> <+|-|*|/|%> <num2> (e.g. calc 100 * 5)");
+    1
 }
 
 pub fn cmd_lalaufetch() {
