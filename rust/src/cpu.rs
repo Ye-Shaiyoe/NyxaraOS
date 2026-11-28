@@ -17,7 +17,7 @@ fn cpuid(leaf: u32) -> [u32; 4] {
 
 pub fn available() -> bool {
     // CPUID is supported when the EFLAGS ID bit (21) can be toggled.
-    let (orig, probe): (u32, u32);
+    let probe: u32;
     unsafe {
         asm!(
             "pushfd",
@@ -30,7 +30,7 @@ pub fn available() -> bool {
             "pop {probe}",
             "push {orig}",
             "popfd",
-            orig = out(reg) orig,
+            orig = out(reg) _,
             probe = out(reg) probe,
         );
     }
