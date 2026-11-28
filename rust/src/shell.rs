@@ -138,6 +138,7 @@ struct ReverseSearchState {
 }
 
 pub fn run_shell() -> ! {
+    commands::init_shell();
     let mut history = CommandHistory::load();
     let mut editor = LineEditor::new();
     let mut draft = LineEditor::new();
@@ -427,25 +428,48 @@ fn complete_input(
         return None;
     }
 
-    let start = editor
-        .as_bytes()
+    let bytes = editor.as_bytes();
+    let start = bytes
         .iter()
         .rposition(|&byte| byte == b' ')
         .map_or(0, |index| index + 1);
-    let prefix = &editor.as_bytes()[start..];
+    let prefix = &bytes[start..];
     let mut candidates = Vec::new();
 
-    if start == 0 {
+    let is_command_pos = if start == 0 {
+        true
+    } else {
+        let before = bytes[..start].trim_ascii_end();
+        before.ends_with(b"|") || before.ends_with(b";") || before.ends_with(b"&&")
+    };
+
+    if let Some(var_prefix) = prefix.strip_prefix(b"$") {
+        for var_name in commands::env_names() {
+            if var_name.as_bytes().starts_with(var_prefix) && var_name.len() > var_prefix.len() {
+                candidates.push(alloc::format!("${}", var_name));
+            }
+        }
+    } else if is_command_pos {
         for name in [
             "help", "clear", "about", "version", "sysinfo", "free", "meminfo", "uptime", "pwd",
             "cd", "mkdir", "ls", "rm", "rmdir", "cp", "mv", "stat", "cat", "touch", "write",
             "syscall", "echo", "color", "calc", "ifconfig", "netinfo", "dhcp", "dns", "nslookup",
             "ping", "arp", "netstat", "curl", "fetch", "httpd", "nc", "date", "time", "mway",
             "vmm", "panic", "reboot", "lalaufetch", "mouse", "paint", "uname", "whoami",
-            "hostname", "motd", "sudo", "run", "hello",
+            "hostname", "motd", "sudo", "run", "hello", "ps", "yield", "sleep", "exit", "quit",
+            "env", "export", "unset", "alias", "unalias", "grep", "head", "tail", "wc", "sort",
+            "uniq", "tee", "test", "true", "false",
         ] {
             if name.as_bytes().starts_with(prefix) && name.len() > prefix.len() {
                 candidates.push(String::from(name));
+            }
+        }
+        for alias_name in commands::alias_names() {
+            if alias_name.as_bytes().starts_with(prefix)
+                && alias_name.len() > prefix.len()
+                && !candidates.iter().any(|c| c == &alias_name)
+            {
+                candidates.push(alias_name);
             }
         }
         if let Ok(bin_entries) = crate::vfs::list_dir("/bin") {
@@ -526,6 +550,12 @@ fn reverse_search_input(
 
 fn print_prompt() {
     let directory = crate::vfs::current_dir();
+    let status = commands::last_status();
     print_colored!(Color::LightGreen, Color::Black, "nyxara");
-    print_colored!(Color::LightCyan, Color::Black, " {} > ", directory);
+    print_colored!(Color::LightCyan, Color::Black, " {} ", directory);
+    if status != 0 {
+        print_colored!(Color::LightRed, Color::Black, "[{}] > ", status);
+    } else {
+        print_colored!(Color::LightCyan, Color::Black, "> ");
+    }
 }
