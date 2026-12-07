@@ -1,6 +1,7 @@
 use crate::vga::Color;
 use crate::{print, println, print_colored, logln};
 use alloc::format;
+use alloc::string::String;
 
 extern "C" {
     fn timer_get_ticks() -> u32;
@@ -153,18 +154,42 @@ pub fn cmd_free() {
     let used = crate::pmm::used_memory() / 1024;
     let free = crate::pmm::free_memory() / 1024;
 
-    print_colored!(Color::LightCyan, Color::Black, "Physical Memory (PMM):\n");
-    println!("  Total : {} KB ({} MB)", total, total / 1024);
-    println!("  Used  : {} KB ({} MB)", used, used / 1024);
-    println!("  Free  : {} KB ({} MB)", free, free / 1024);
+    if crate::canvas::is_rich_enabled() {
+        let pct_pmm = if total > 0 { (used * 100) / total } else { 0 };
+        crate::canvas::draw_gauge_bar(
+            "Physical Memory (PMM)",
+            &format!("{} KB / {} KB ({}% | {} MB free)", used, total, pct_pmm, free / 1024),
+            used,
+            total,
+            None,
+            crate::framebuffer::palette::SKY,
+        );
 
-    print_colored!(Color::LightCyan, Color::Black, "Kernel Heap:\n");
-    println!(
-        "  Used  : {} KB / {} KB (peak {} KB)",
-        crate::heap::heap_used() / 1024,
-        crate::heap::heap_capacity() / 1024,
-        crate::heap::heap_peak() / 1024
-    );
+        let h_used = crate::heap::heap_used();
+        let h_cap = crate::heap::heap_capacity();
+        let h_peak = crate::heap::heap_peak();
+        crate::canvas::draw_gauge_bar(
+            "Kernel Heap Allocator",
+            &format!("{} KB / {} KB (peak {} KB)", h_used / 1024, h_cap / 1024, h_peak / 1024),
+            h_used,
+            h_cap,
+            Some(h_peak),
+            crate::framebuffer::palette::GREEN,
+        );
+    } else {
+        print_colored!(Color::LightCyan, Color::Black, "Physical Memory (PMM):\n");
+        println!("  Total : {} KB ({} MB)", total, total / 1024);
+        println!("  Used  : {} KB ({} MB)", used, used / 1024);
+        println!("  Free  : {} KB ({} MB)", free, free / 1024);
+
+        print_colored!(Color::LightCyan, Color::Black, "Kernel Heap:\n");
+        println!(
+            "  Used  : {} KB / {} KB (peak {} KB)",
+            crate::heap::heap_used() / 1024,
+            crate::heap::heap_capacity() / 1024,
+            crate::heap::heap_peak() / 1024
+        );
+    }
 
     print_colored!(Color::LightCyan, Color::Black, "Virtual Memory (VMM):\n");
     let paging_active = crate::vmm::is_paging_enabled();
@@ -174,6 +199,22 @@ pub fn cmd_free() {
         println!("  CR3 (PD)     : 0x{:08X}", cr3);
         println!("  Mapped Pages : {} pages ({} KB)", crate::vmm::total_mapped_pages(), crate::vmm::total_mapped_pages() * 4);
         println!("  Demand Faults: {} auto-handled", crate::vmm::demand_page_fault_count());
+    }
+    if crate::canvas::is_rich_enabled() {
+        let chips = [crate::canvas::ChipSpec {
+            badge: String::from("VMM"),
+            badge_bg: crate::framebuffer::palette::MAUVE,
+            badge_fg: crate::framebuffer::palette::BASE,
+            label: String::from("Run VMM Self-Test"),
+            meta: None,
+            bg: crate::framebuffer::palette::SURFACE0,
+            border: crate::framebuffer::palette::MAUVE,
+            hover_border: crate::framebuffer::palette::YELLOW,
+            text_fg: crate::framebuffer::palette::TEXT,
+            left_action: crate::canvas_core::WidgetAction::RunCommand(String::from("vmm test")),
+            right_action: None,
+        }];
+        crate::canvas::emit_chips(&chips);
     }
 }
 
