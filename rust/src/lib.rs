@@ -3,6 +3,8 @@
 
 extern crate alloc;
 
+pub mod canvas;
+pub mod canvas_core;
 pub mod commands;
 pub mod cpu;
 pub mod disk;
