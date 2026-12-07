@@ -160,6 +160,99 @@ pub fn cmd_ls(args: &[String]) -> i32 {
 
     match crate::vfs::list_dir(target_path) {
         Ok(entries) => {
+            if crate::canvas::is_rich_enabled() && !args.iter().any(|a| a == "-p" || a == "-1") {
+                print_colored!(
+                    Color::LightCyan,
+                    Color::Black,
+                    "VFS: {}",
+                    if target_path.is_empty() { "." } else { target_path }
+                );
+                print_colored!(
+                    Color::DarkGray,
+                    Color::Black,
+                    "  [Click: Open/CD | Right-click: Hex]\n"
+                );
+                if entries.is_empty() {
+                    println!("  (empty)");
+                    return 0;
+                }
+                let cwd = crate::vfs::current_dir();
+                let base = if target_path.is_empty() || target_path == "." {
+                    cwd
+                } else if target_path.starts_with('/') {
+                    String::from(target_path)
+                } else if cwd == "/" {
+                    alloc::format!("/{}", target_path)
+                } else {
+                    alloc::format!("{}/{}", cwd.trim_end_matches('/'), target_path)
+                };
+
+                let palette = crate::framebuffer::palette::BASE;
+                let mut chips = alloc::vec::Vec::with_capacity(entries.len());
+                for (name, size, kind) in entries {
+                    let full_path = if base == "/" {
+                        alloc::format!("/{}", name)
+                    } else {
+                        alloc::format!("{}/{}", base.trim_end_matches('/'), name)
+                    };
+                    if kind == InodeType::Directory {
+                        chips.push(crate::canvas::ChipSpec {
+                            badge: String::from("DIR"),
+                            badge_bg: crate::framebuffer::palette::MAUVE,
+                            badge_fg: palette,
+                            label: name,
+                            meta: None,
+                            bg: crate::framebuffer::palette::SURFACE0,
+                            border: crate::framebuffer::palette::MAUVE,
+                            hover_border: crate::framebuffer::palette::YELLOW,
+                            text_fg: crate::framebuffer::palette::TEXT,
+                            left_action: crate::canvas_core::WidgetAction::RunCommand(
+                                alloc::format!("cd {} && ls", full_path),
+                            ),
+                            right_action: Some(crate::canvas_core::WidgetAction::RunCommand(
+                                alloc::format!("stat {}", full_path),
+                            )),
+                        });
+                    } else {
+                        let is_elf = base == "/bin" || name.ends_with(".elf");
+                        let size_label = if size >= 1024 {
+                            alloc::format!("{}K", size / 1024)
+                        } else {
+                            alloc::format!("{}B", size)
+                        };
+                        chips.push(crate::canvas::ChipSpec {
+                            badge: String::from(if is_elf { "ELF" } else { "FILE" }),
+                            badge_bg: if is_elf {
+                                crate::framebuffer::palette::GREEN
+                            } else {
+                                crate::framebuffer::palette::SKY
+                            },
+                            badge_fg: palette,
+                            label: name,
+                            meta: Some(size_label),
+                            bg: crate::framebuffer::palette::SURFACE0,
+                            border: if is_elf {
+                                crate::framebuffer::palette::GREEN
+                            } else {
+                                crate::framebuffer::palette::SURFACE1
+                            },
+                            hover_border: crate::framebuffer::palette::YELLOW,
+                            text_fg: crate::framebuffer::palette::TEXT,
+                            left_action: crate::canvas_core::WidgetAction::RunCommand(if is_elf {
+                                alloc::format!("run {}", full_path)
+                            } else {
+                                alloc::format!("mway {}", full_path)
+                            }),
+                            right_action: Some(crate::canvas_core::WidgetAction::RunCommand(
+                                alloc::format!("hex {}", full_path),
+                            )),
+                        });
+                    }
+                }
+                crate::canvas::emit_chips(&chips);
+                return 0;
+            }
+
             print_colored!(Color::LightCyan, Color::Black, "VFS: {}\n", if target_path.is_empty() { "." } else { target_path });
             if entries.is_empty() {
                 println!("  (empty)");
