@@ -73,6 +73,8 @@ pub fn cmd_help() {
     println!("  lalaufetch        - Neofetch-style system info with galaxy logo");
     println!("  mouse [test]      - Display PS/2 mouse status or interactive pointer test");
     println!("  paint             - Interactive mouse drawing canvas (ESC to exit)");
+    println!("  canvas [subcmd]   - Unified Rich-Canvas Terminal (demo|on|off|palette|chart|img)");
+    println!("  hex <file> [off]  - Inline color-coded hex & ASCII inspector");
 }
 
 pub fn cmd_clear() {
