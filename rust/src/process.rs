@@ -715,8 +715,17 @@ pub fn current_pid() -> u32 {
     unsafe { TASKS[CURRENT].pid }
 }
 
-pub fn print_tasks() {
-    println!("PID  PPID  STATE    TICKS  NAME");
+#[derive(Clone)]
+pub struct TaskSnapshot {
+    pub pid: u32,
+    pub parent_pid: u32,
+    pub state: &'static str,
+    pub ticks: u64,
+    pub name: alloc::string::String,
+}
+
+pub fn task_snapshots() -> alloc::vec::Vec<TaskSnapshot> {
+    let mut list = alloc::vec::Vec::new();
     unsafe {
         for task in TASKS.iter() {
             if task.state == TaskState::Empty {
@@ -729,15 +738,29 @@ pub fn print_tasks() {
                 TaskState::Zombie => "zombie",
                 TaskState::Empty => "-",
             };
-            println!(
-                "{:<4} {:<5} {:<8} {:<6} {}",
-                task.pid,
-                task.parent_pid,
+            list.push(TaskSnapshot {
+                pid: task.pid,
+                parent_pid: task.parent_pid,
                 state,
-                task.ticks,
-                task_name(&task.name)
-            );
+                ticks: task.ticks,
+                name: alloc::string::String::from(task_name(&task.name)),
+            });
         }
+    }
+    list
+}
+
+pub fn print_tasks() {
+    println!("PID  PPID  STATE    TICKS  NAME");
+    for task in task_snapshots() {
+        println!(
+            "{:<4} {:<5} {:<8} {:<6} {}",
+            task.pid,
+            task.parent_pid,
+            task.state,
+            task.ticks,
+            task.name
+        );
     }
 }
 
