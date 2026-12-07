@@ -74,6 +74,11 @@ impl LineEditor {
         self.clear_selection();
     }
 
+    pub fn set_cursor(&mut self, pos: usize) {
+        self.cursor = pos.min(self.len);
+        self.clear_selection();
+    }
+
     pub fn move_word_left(&mut self) {
         while self.cursor > 0 && self.buffer[self.cursor - 1] == b' ' {
             self.cursor -= 1;
@@ -307,5 +312,14 @@ mod tests {
         assert!(editor.kill_to_end() == false);
         editor.clear();
         assert!(editor.as_bytes().is_empty());
+    }
+
+    #[test]
+    fn sets_cursor_within_bounds() {
+        let mut editor = editor(b"hello");
+        editor.set_cursor(2);
+        assert_eq!(editor.cursor(), 2);
+        editor.set_cursor(99);
+        assert_eq!(editor.cursor(), 5);
     }
 }
