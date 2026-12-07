@@ -176,8 +176,12 @@ pub fn put_pixel(x: usize, y: usize, color: u32) {
 
 pub fn fill_rect(x: usize, y: usize, w: usize, h: usize, color: u32) {
     unsafe {
-        let x_end = (x + w).min(FB_WIDTH);
-        let y_end = (y + h).min(FB_HEIGHT);
+        if !FB_ACTIVE || x >= FB_WIDTH || y >= FB_HEIGHT || w == 0 || h == 0 {
+            return;
+        }
+        hide_mouse_cursor();
+        let x_end = x.saturating_add(w).min(FB_WIDTH);
+        let y_end = y.saturating_add(h).min(FB_HEIGHT);
         for row in y..y_end {
             let base = FB_BASE.add(row * FB_PITCH + x);
             for col in 0..(x_end - x) {
@@ -187,8 +191,113 @@ pub fn fill_rect(x: usize, y: usize, w: usize, h: usize, color: u32) {
     }
 }
 
+pub fn draw_rect_outline(x: usize, y: usize, w: usize, h: usize, color: u32) {
+    if w == 0 || h == 0 {
+        return;
+    }
+    fill_rect(x, y, w, 1, color);
+    if h > 1 {
+        fill_rect(x, y + h - 1, w, 1, color);
+    }
+    if h > 2 {
+        fill_rect(x, y + 1, 1, h - 2, color);
+        if w > 1 {
+            fill_rect(x + w - 1, y + 1, 1, h - 2, color);
+        }
+    }
+}
+
+pub fn draw_rounded_chip(x: usize, y: usize, w: usize, h: usize, bg: u32, border: u32) {
+    if w < 4 || h < 4 {
+        fill_rect(x, y, w, h, bg);
+        return;
+    }
+    fill_rect(x + 1, y + 1, w - 2, h - 2, bg);
+    fill_rect(x + 1, y, w - 2, 1, border);
+    fill_rect(x + 1, y + h - 1, w - 2, 1, border);
+    fill_rect(x, y + 1, 1, h - 2, border);
+    fill_rect(x + w - 1, y + 1, 1, h - 2, border);
+}
+
+pub fn draw_text_px(s: &str, mut px: usize, py: usize, fg: u32, bg: u32) {
+    unsafe {
+        if !FB_ACTIVE {
+            return;
+        }
+        hide_mouse_cursor();
+        for b in s.bytes() {
+            if px + FONT_W > FB_WIDTH || py + FONT_H > FB_HEIGHT {
+                break;
+            }
+            draw_glyph(b, px, py, fg, bg);
+            px += FONT_W;
+        }
+    }
+}
+
+pub fn draw_text_transparent(s: &str, mut px: usize, py: usize, fg: u32) {
+    unsafe {
+        if !FB_ACTIVE {
+            return;
+        }
+        hide_mouse_cursor();
+        for b in s.bytes() {
+            if px + FONT_W > FB_WIDTH || py + FONT_H > FB_HEIGHT {
+                break;
+            }
+            let glyph_idx = if (b as usize) < FONT_GLYPHS { b as usize } else { 0x3F };
+            let glyph = &FONT_8X16[glyph_idx * FONT_H..(glyph_idx + 1) * FONT_H];
+            for row in 0..FONT_H {
+                let bits = glyph[row];
+                let row_base = FB_BASE.add((py + row) * FB_PITCH + px);
+                for col in 0..FONT_W {
+                    if (bits >> (7 - col)) & 1 != 0 {
+                        *row_base.add(col) = fg;
+                    }
+                }
+            }
+            px += FONT_W;
+        }
+    }
+}
+
+pub fn draw_line(x0: isize, y0: isize, x1: isize, y1: isize, color: u32) {
+    unsafe {
+        if !FB_ACTIVE {
+            return;
+        }
+        hide_mouse_cursor();
+        let mut x = x0;
+        let mut y = y0;
+        let dx = (x1 - x0).abs();
+        let sx = if x0 < x1 { 1 } else { -1 };
+        let dy = -(y1 - y0).abs();
+        let sy = if y0 < y1 { 1 } else { -1 };
+        let mut err = dx + dy;
+
+        loop {
+            if x >= 0 && y >= 0 {
+                put_pixel(x as usize, y as usize, color);
+            }
+            if x == x1 && y == y1 {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+}
+
 pub fn clear_screen_color(color: u32) {
     unsafe {
+        hide_mouse_cursor();
         let total = FB_HEIGHT * FB_PITCH;
         let p = FB_BASE;
         for i in 0..total {
@@ -197,6 +306,7 @@ pub fn clear_screen_color(color: u32) {
         CUR_X = 0;
         CUR_Y = 0;
     }
+    crate::canvas::on_clear();
 }
 
 // ── Font rasterizer ──────────────────────────────────────────────────────────
@@ -222,6 +332,7 @@ fn draw_glyph(c: u8, px: usize, py: usize, fg: u32, bg: u32) {
 pub fn hide_cursor() {
     unsafe {
         if !FB_ACTIVE || !CURSOR_ON { return; }
+        hide_mouse_cursor();
         let px = LAST_CUR_X * FONT_W;
         let py = LAST_CUR_Y * FONT_H + 14;
         for col in 0..FONT_W {
@@ -236,6 +347,7 @@ pub fn show_cursor() {
     unsafe {
         if !FB_ACTIVE { return; }
         hide_cursor();
+        hide_mouse_cursor();
         let px = CUR_X * FONT_W;
         let py = CUR_Y * FONT_H + 14;
         let cursor_color = if FG_COLOR == BG_COLOR { palette::TEXT } else { FG_COLOR };
@@ -272,6 +384,7 @@ fn scroll_up_one() {
             CUR_Y -= 1;
         }
     }
+    crate::canvas::on_scroll_up(FONT_H);
 }
 
 // ── Public text output ───────────────────────────────────────────────────────
@@ -288,6 +401,7 @@ pub fn get_bg() -> u32 { unsafe { BG_COLOR } }
 
 pub fn putchar(c: u8) {
     unsafe {
+        hide_mouse_cursor();
         hide_cursor();
         match c {
             b'\n' => {
@@ -339,6 +453,7 @@ pub fn putchar(c: u8) {
 pub fn putchar_at(c: u8, fg: u32, bg: u32, col: usize, row: usize) {
     unsafe {
         if !FB_ACTIVE || col >= COLS || row >= ROWS { return; }
+        hide_mouse_cursor();
         draw_glyph(c, col * FONT_W, row * FONT_H, fg, bg);
     }
 }
@@ -473,6 +588,7 @@ fn lerp_color(a: u32, b: u32, t: usize, total: usize) -> u32 {
 }
 
 pub fn gradient_h_rect(x: usize, y: usize, w: usize, h: usize, c_left: u32, c_right: u32) {
+    hide_mouse_cursor();
     for row in y..y.saturating_add(h).min(unsafe { FB_HEIGHT }) {
         for col in 0..w {
             let c = lerp_color(c_left, c_right, col, w.saturating_sub(1));
