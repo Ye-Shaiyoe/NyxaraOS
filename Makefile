@@ -65,7 +65,7 @@ RUST_SRCS := $(shell find $(RUST_DIR)/src fs -name '*.rs')
 # Default Target
 all: $(OS_IMAGE) $(DISK_IMG)
 
-.PHONY: test-line-editor test-vfs test-shell
+.PHONY: test-line-editor test-vfs test-shell test-canvas
 
 test-line-editor: | $(BUILD_DIR)
 	$(RUSTC) --edition 2021 --test tests/line_editor_test.rs -o $(BUILD_DIR)/line_editor_tests
@@ -78,6 +78,10 @@ test-vfs: | $(BUILD_DIR)
 test-shell: | $(BUILD_DIR)
 	$(RUSTC) --edition 2021 --test tests/shell_test.rs -o $(BUILD_DIR)/shell_tests
 	$(BUILD_DIR)/shell_tests
+
+test-canvas: | $(BUILD_DIR)
+	$(RUSTC) --edition 2021 --test tests/canvas_test.rs -o $(BUILD_DIR)/canvas_tests
+	$(BUILD_DIR)/canvas_tests
 
 # Ensure build directory exists
 $(BUILD_DIR):
