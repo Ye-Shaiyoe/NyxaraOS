@@ -1,6 +1,6 @@
-# Virtual File System (VFS) & In-Memory RamFS
+# Virtual File System (VFS) & RamFS / NyxFS Bridge
 
-The Virtual File System (`rust/src/vfs.rs`) provides a Unix-like file and directory abstraction in Nyxara OS. It abstracts file storage operations behind standard traits, allowing in-memory filesystems (RamFS), device nodes, and future block-device filesystems (ext2/FAT) to share a uniform interface.
+The Virtual File System (`rust/src/vfs.rs`) provides a Unix-like hierarchical file and directory abstraction in Nyxara OS. It combines a fast in-memory `RamFs` tree with automatic persistence sync to [NyxFS](../architecture/nyxfs.md) when an ATA data disk is attached.
 
 ## Inode Abstraction
 
@@ -19,45 +19,20 @@ pub trait InodeOperations {
 }
 ```
 
-## In-Memory File System (`RamFs`)
+## Path Normalization & Directory Tree
 
-Files in Nyxara are currently held in a RAM-backed filesystem using dynamic byte vectors.
+`RamFs` maintains `current_dir` (default `"/"`) and normalizes absolute and relative paths (resolving `.` and `..`):
+- Default directories created during `vfs::init()`: `/bin`, `/etc`, `/dev`, `/tmp`.
+- Default files created during `vfs::init()`: `/motd`, `/readme.txt`, and `/dev/tty` (`CharDevice`).
+- Embedded userland ELF32 programs are registered under `/bin` by `initrd::init()`.
+- When `disk::is_available()` is true, `vfs::sync_from_disk()` loads persisted files from `nyxfs` at startup, and `write_file` / `remove_file` propagate changes to disk.
 
-### Data Structure (`MemoryInode`)
-```rust
-pub struct MemoryInode {
-    pub name: String,
-    pub inode_type: InodeType,
-    pub data: Vec<u8>,
-}
-```
+## Public VFS APIs (`rust/src/vfs.rs`)
 
-- Reading checks offset bounds and copies the available slice to the caller buffer.
-- Writing automatically expands the backing `Vec<u8>` if the offset plus payload exceeds current length.
+- **Navigation & Directories**: `current_dir()`, `change_dir(path)`, `make_dir(path)`, `make_dir_p(path)`, `remove_dir(path)`, `list_dir(path)`.
+- **File Operations**: `list_files()`, `read_file(name)`, `read_file_offset(name, offset, buf)`, `write_file(name, data)`, `write_file_ramfs_only(path, data)`, `remove_file(name)`, `copy_file(src, dst)`, `move_file(src, dst)`, `stat(path)`.
 
-### Default System Files
-During `vfs::init()`, default files are created:
-- **`motd`**: Message of the day ("Welcome to Nyxara Unix-like Operating System!").
-- **`readme.txt`**: Kernel release and architecture notes.
+## Shell and Syscall Integration
 
-## File System APIs
-
-```rust
-// List all files and sizes in the root filesystem
-pub fn list_files() -> Vec<(String, usize)>
-
-// Read the complete contents of a named file into a byte buffer
-pub fn read_file(name: &str) -> Option<Vec<u8>>
-
-// Write or overwrite an existing file, or create a new file if not found
-pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32>
-```
-
-## Shell and Application Integration
-
-VFS operations are exposed directly to the interactive shell:
-- **`ls`**: Displays all files and file sizes.
-- **`cat <file>`**: Reads and prints the text content of a file.
-- **`touch <file>`**: Creates an empty file in RamFS.
-- **`write <file> <text>`**: Appends or overwrites text in a file.
-- **`mway <file>`**: Loads the file into the full-screen visual editor and commits changes back to VFS upon pressing `Ctrl+S`.
+- **Interactive Shell**: `pwd`, `cd`, `mkdir [-p]`, `rmdir`, `ls`, `cp`, `mv`, `rm`, `stat`, `cat`, `touch`, `write`, `mway`, `hex`, and `canvas img`.
+- **System Calls**: `SYS_OPEN`, `SYS_CLOSE`, `SYS_READ`, and `SYS_WRITE` operate on per-process `FdTable` entries backed by `vfs::read_file_offset` and `vfs::write_file`.
