@@ -4,66 +4,48 @@ The Nyxara MBR bootloader resides in `boot/boot.asm`. It is assembled by NASM in
 
 ## Key Responsibilities
 
-1. Initialize 16-bit Real Mode segment registers and temporary stack pointer.
-2. Read the multi-sector kernel image from disk into memory at physical `0x00010000`.
-3. Query VESA BIOS Extensions (VBE) and configure a high-resolution linear framebuffer mode.
-4. Enable the A20 address line.
-5. Setup a flat Global Descriptor Table (GDT).
-6. Enable CPU Protected Mode and transfer control to 32-bit kernel code.
+1. Initialize 16-bit Real Mode segment registers (`DS=ES=SS=0`, `SP=0x7C00`) and preserve the BIOS boot drive (`DL`).
+2. Enable the Fast A20 address line (`0x92`).
+3. Load the multi-sector kernel image from disk to physical `0x00200000` (2 MB) via a low-memory staging buffer (`0x20000`) and temporary **Unreal Mode** `rep movsd`.
+4. Query VESA BIOS Extensions (VBE) and configure a 32-bit Linear Framebuffer (LFB) graphics mode.
+5. Load the flat 32-bit Global Descriptor Table (GDT), enable Protected Mode (`CR0.PE = 1`), and jump directly to `0x00200000`.
 
-## 16-bit Disk Loading: LBA Chunk Loader
+## 16-bit Disk Loading: Unreal-Mode LBA Chunk Loader
 
-BIOS `int 0x13, AH=0x02` (CHS read) has cylinder/head limits and cannot easily cross track boundaries or read large kernels. Nyxara uses **BIOS Extended Read (`int 0x13, AH=0x42`)** with an LBA Disk Address Packet (DAP).
+Reading kernels larger than ~550 KB directly into low memory (`0x10000`) collides with the EBDA, VGA memory (`0xA0000`), and BIOS ROM (`0xF0000`). Nyxara solves this by loading the kernel above the 1 MB hole at `KERNEL_LOAD_ADDR = 0x00200000`:
+
+1. **BIOS Extended Read (`int 0x13, AH=0x42`)**: Reads chunks of `64` sectors (`32 KB`) into a safe real-mode staging segment `0x2000:0x0000` (physical `0x20000`).
+2. **Temporary Unreal Mode Copy**: Briefly toggles `CR0.PE` to load flat 4 GB `DATA_SEG` (`0x10`) limits into `DS` and `ES`, returns to real mode, and copies the 32 KB chunk from `0x20000` to `[copy_dest]` (`0x200000+`) using `a32 rep movsd`.
+3. **Capacity**: Loads `TOTAL_SECTORS = 2800` sectors (~1400 KB), fitting cleanly inside the 1.44 MB floppy/disk image (`nyxara.img`).
 
 ```assembly
-align 4
-disk_address_packet:
-    db 0x10                         ; Size of DAP packet (16 bytes)
-    db 0x00                         ; Reserved (must be 0)
-dap_num_sectors:
-    dw 64                           ; Number of sectors per chunk (32 KB)
-dap_offset:
-    dw 0x0000                       ; Memory buffer offset (always 0x0000)
-dap_segment:
-    dw 0x1000                       ; Segment address (starts at 0x1000 -> phys 0x10000)
-dap_lba_low:
-    dd 1                            ; Starting LBA sector (1 = sector immediately after MBR)
-dap_lba_high:
-    dd 0                            ; Upper 32-bits of LBA
+KERNEL_LOAD_ADDR equ 0x200000    ; Physical 2 MB (avoids 640K/EBDA/VGA/BIOS hole)
+STAGING_SEG      equ 0x2000      ; 0x2000:0x0000 -> Physical 0x20000 (128 KB)
+STAGING_ADDR     equ 0x20000
+TOTAL_SECTORS    equ 2800        ; Up to 1400 KB (fits inside 1.44 MB image)
+CHUNK_SECTORS    equ 64          ; 64 sectors = 32 KB per BIOS int 0x13 call
 ```
-
-### Chunk Loop Logic
-- **Total Sectors**: Reads 1100 sectors (~550 KB) accommodating kernel code, drivers, static data, and embedded userland ELF images; the ceiling stays below the EBDA region at `0x9FC00`.
-- **Chunk Size**: 64 sectors per call (32 KB).
-- **Segment Increment**: On each successful read, `dap_segment` is advanced by `num_sectors * 32` (`shl ax, 5`), avoiding offset overflow beyond 64 KB boundaries:
-  ```assembly
-  add [dap_lba_low], eax
-  shl ax, 5
-  add [dap_segment], ax
-  ```
 
 ## VESA BIOS Extensions (VBE) Video Initialization
 
-Before transitioning to protected mode (where 16-bit BIOS interrupts are no longer accessible), the MBR configures the graphics mode:
+Before entering protected mode, `init_vbe` configures a linear framebuffer mode:
 
-1. Mode Detection:
+1. **Mode Detection**:
    - Tries mode `0x143` (800x600, 32-bit truecolor).
    - Fallback to mode `0x144` (1024x768, 32-bit truecolor).
    - Fallback to mode `0x118` (1024x768, 24/32-bit).
-2. Mode Query: Uses `int 0x10, AX=0x4F01` into a 256-byte scratch buffer at `0x7E00`.
-3. Linear Framebuffer (LFB) Activation: Sets bit 14 (`BX = mode | 0x4000`) and calls `int 0x10, AX=0x4F02`.
-4. Boot Information Block (`0x9000`): Saves framebuffer metadata for the 32-bit kernel:
+2. **Mode Query**: Uses `int 0x10, AX=0x4F01` into a 256-byte scratch buffer at `0x7E00` and verifies linear framebuffer support (bit 7 of `ModeAttributes`).
+3. **LFB Activation**: Sets bit 14 (`BX = mode | 0x4000`) and calls `int 0x10, AX=0x4F02`.
+4. **Boot Information Block (`0x9000`)**: Saves framebuffer metadata for the 32-bit kernel:
    - `0x9000`: Magic number `0x414B5259` ("AKRY").
    - `0x9004`: `PhysBasePtr` (32-bit physical address of video RAM).
-   - `0x9008`: `XResolution` (uint16_t).
-   - `0x900A`: `YResolution` (uint16_t).
-   - `0x900C`: `BytesPerScanLine` (uint16_t).
-   - `0x900E`: `BitsPerPixel` (uint8_t).
-   - `0x900F`: `is_active` flag (1 = active, 0 = fallback to VGA text mode).
+   - `0x9008`: `XResolution` (`uint16_t`).
+   - `0x900A`: `YResolution` (`uint16_t`).
+   - `0x900C`: `BytesPerScanLine` (`uint16_t`).
+   - `0x900E`: `BitsPerPixel` (`uint8_t`).
+   - `0x900F`: `is_active` flag (`1` = active, `0` = fallback to VGA text mode).
 
 ## Fast A20 Gate Activation
-
-To prevent address line 20 from being masked (which causes memory wrapping at 1 MB):
 
 ```assembly
 enable_a20:
@@ -80,18 +62,6 @@ enable_a20:
 ## Protected Mode Switch
 
 1. Disable interrupts: `cli`.
-2. Load temporary MBR GDT descriptor: `lgdt [gdt_descriptor]`.
-3. Set PE bit in `CR0`:
-   ```assembly
-   mov eax, cr0
-   or eax, 1
-   mov cr0, eax
-   ```
-4. Far jump into 32-bit code segment:
-   ```assembly
-   jmp 0x08:protected_mode_entry
-   ```
-5. Initialize 32-bit segments (`DS=0x10`, `SS=0x10`, `ESP=0x90000`), then jump directly to the kernel entry address:
-   ```assembly
-   jmp 0x10000
-   ```
+2. Load the MBR GDT descriptor: `lgdt [gdt_descriptor]`.
+3. Set `CR0.PE = 1` and far-jump to `CODE_SEG:protected_mode_entry` (`0x08`).
+4. Initialize 32-bit data/stack segments (`DS=ES=FS=GS=SS=0x10`, `ESP=0x90000`) and jump directly to `KERNEL_LOAD_ADDR` (`0x00200000`).
