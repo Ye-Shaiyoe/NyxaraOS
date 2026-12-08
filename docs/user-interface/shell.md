@@ -1,51 +1,55 @@
 # Interactive Shell Subsystem
 
-The Nyxara interactive shell (`rust/src/shell.rs`) provides a feature-complete line-buffered console environment resembling modern Unix shells, featuring command history, cursor movement, word-level editing shortcuts, and color rendering.
+The Nyxara interactive shell (`rust/src/shell.rs`, `rust/src/shell_lang.rs`, `rust/src/line_editor.rs`, `rust/src/commands/`) provides a Unix-like console environment featuring persistent command history, Emacs/Readline line editing, selection, tab completion, reverse history search, pipelines, I/O redirection, environment variables, aliases, and Unified Rich-Canvas mouse interaction.
 
 ## Architecture
 
-The shell runs in a continuous Read-Eval-Print Loop (REPL) within `shell::run_shell()`:
+The shell runs in a continuous Read-Eval-Print Loop (REPL) inside `shell::run_shell()`:
 
-1. Renders the prompt: `nyxara> ` in Light Cyan.
-2. Reads scancodes and control keycodes from the PS/2 keyboard ring buffer via `keyboard_getchar()`.
-3. Updates the active line buffer (`[u8; 70]`) and redraws modified characters.
-4. On `Enter`, commits the line to the ring buffer of command history and hands the command string to `commands::handle_command()`.
+1. Initializes environment defaults (`commands::init_shell()`) and loads `.nyxara_history` from the VFS.
+2. Renders the dynamic prompt: `nyxara <cwd> > ` (with `[<status>] > ` in Light Red when the previous command returned a non-zero exit code).
+3. Polls PS/2 keyboard input (`keyboard_getchar()`), network RX (`net::poll()`), and—when the VBE Linear Framebuffer is active—PS/2 mouse hover/clicks (`poll_canvas_mouse()`), sleeping with `hlt` while idle.
+4. Updates `LineEditor` (`MAX_LINE_LEN = 70`) and redraws modified cells or selection highlights.
+5. On `Enter`, commits non-empty lines to persistent history (`.nyxara_history`) and passes the input to `commands::handle_command()`.
 
-## Line Editing Keybindings
-
-Nyxara supports standard GNU Readline / Emacs-style terminal shortcuts:
+## Line Editing & Navigation Keybindings
 
 | Shortcut / Key | Function | Description |
 |---|---|---|
-| **`Enter` / `Return`** | Submit | Executes the command in the active buffer |
-| **`Ctrl + C`** | Cancel | Discards current line buffer and begins a new prompt |
-| **`Ctrl + L`** | Clear Screen | Clears the terminal and reprints the current prompt line |
-| **`Left Arrow`** | Move Left | Decrements cursor column within the buffer |
-| **`Right Arrow`** | Move Right | Increments cursor column toward end of input |
-| **`Ctrl + Left`** | Word Left | Jumps cursor backward to the start of the previous word |
-| **`Ctrl + Right`** | Word Right | Jumps cursor forward to the start of the next word |
-| **`Home` / `Ctrl + A`** | Line Start | Moves cursor to column 0 |
-| **`End` / `Ctrl + E`** | Line End | Moves cursor to the end of the text |
-| **`Backspace`** | Delete Back | Deletes the character before the cursor and shifts buffer left |
-| **`Delete` / `Ctrl + D`**| Delete Forward| Deletes character under cursor and shifts buffer left |
-| **`Ctrl + W`** | Kill Word Back | Deletes the word immediately preceding the cursor |
-| **`Alt + Backspace`** | Kill Word Back | Alternate keycode for deleting previous word |
-| **`Ctrl + K`** | Kill to End | Erases all characters from the cursor position to end of line |
+| **`Enter` / `Return`** | Submit | Executes the command line in the active buffer |
+| **`Ctrl + C`** | Cancel | Discards current input line and prints `^C` on a fresh prompt |
+| **`Ctrl + L`** | Clear Screen | Clears the console and redraws the prompt and active input |
+| **`Ctrl + R`** | Reverse Search | Cycles backward through history matching the current buffer substring |
+| **`Tab`** | Complete | Completes commands, aliases, `$VAR` names, `/bin` programs, or VFS filenames |
+| **`Shift + Tab`** | Clear Selection | Clears active text selection without deleting characters |
+| **`Left` / `Right`** | Move Cursor | Moves cursor by one character (clears selection) |
+| **`Ctrl + Left` / `Ctrl + Right`** | Word Jump | Moves cursor backward or forward by word |
+| **`Home` / `Ctrl + A`** | Line Start | Moves cursor to offset 0 |
+| **`End` / `Ctrl + E`** | Line End | Moves cursor to the end of the line |
+| **`Shift + Left` / `Right` / `Home` / `End`** | Select | Extends text selection range (replaced or deleted on edit) |
+| **`Backspace`** | Delete Back | Deletes active selection or character before cursor |
+| **`Delete` / `Ctrl + D`** | Delete Forward | Deletes active selection or character under cursor |
+| **`Ctrl + W` / `Alt + Backspace`** | Kill Word Back | Deletes the word preceding the cursor |
+| **`Alt + Delete`** | Kill Word Forward | Deletes the word following the cursor |
+| **`Ctrl + K`** | Kill to End | Erases characters from cursor to end of line |
 | **`Ctrl + U`** | Kill Line | Clears the entire current line buffer |
-| **`Up Arrow`** | History Previous | Recalls the previous command from the history ring buffer |
-| **`Down Arrow`** | History Next | Recalls the next command or restores the draft line |
+| **`Up` / `Down`** | History | Navigates command history while preserving any unsubmitted draft |
+| **Mouse Left-Click** | Canvas / Cursor | Activates Rich-Canvas widgets or moves the input cursor to the clicked cell |
 
-## Command History
+## Shell Language (`rust/src/shell_lang.rs`)
 
-- **Capacity**: Holds the 16 most recently executed commands in a circular static array (`CommandHistory`).
-- **Duplicate Suppression**: Does not record empty lines or identical back-to-back entries.
-- **Draft Preservation**: Modifying a recalled history line does not overwrite the historical record until executed.
+`ShellState` parses and expands command lines before dispatch:
+- **Quoting & Escapes**: Single quotes (`'...'`, literal), double quotes (`"..."`, expands `$VAR`/`$?`), backslash escapes (`\`), and `#` comments.
+- **Variable & Tilde Expansion**: `$VAR`, `${VAR}`, `$?` (last exit code), and `~` / `~/...` (`HOME`, defaulting to `/`).
+- **Aliases**: Recursive alias expansion with cycle protection; quoting a command (e.g. `'ls'`) bypasses alias lookup.
+- **Pipelines & Redirections**:
+  - `cmd1 | cmd2`: Captures stdout via `vga::begin_capture()` / `end_capture()` (used by both kernel `print!` and `SYS_WRITE` on fd 1/2) and feeds it into `PIPE_STDIN` (`SYS_READ` on fd 0 and filter builtins).
+  - `>`, `>>`, `<`: Truncate output, append output, and redirect VFS file input into command stdin.
+- **Command Chaining**: `;` (always), `&&` (run if previous exit status `== 0`), `||` (run if previous exit status `!= 0`).
+- **External ELF Resolution**: Unrecognized commands are searched in `$PATH` (default `/bin`) and executed as Ring 3 ELF32 processes (`sys::run_elf_binary()`).
 
-## Terminal Output Formatting
+## Persistent Command History
 
-Shell output uses the `print!`, `println!`, and `print_colored!` macros declared in `rust/src/vga.rs`:
-- Standard messages: White or Light Gray on Black.
-- Success notifications: Light Green `[OK]`.
-- Informational notices: Light Cyan `[INFO]`.
-- Warnings and Prompts: Yellow or Light Cyan.
-- Error alerts: Light Red `[ERROR]`.
+- **Capacity**: Holds up to 16 commands (`HISTORY_CAPACITY`) in `CommandHistory`.
+- **VFS Persistence**: Loaded from and saved to `.nyxara_history`.
+- **Duplicate Suppression**: Skips empty commands and consecutive identical entries.
