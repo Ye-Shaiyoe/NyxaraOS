@@ -319,8 +319,10 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
         "mway" => { utils::cmd_mway(args); 0 }
         "mouse" => { utils::cmd_mouse(args); 0 }
         "paint" => { utils::cmd_paint(); 0 }
+        "canvas" => crate::canvas::cmd_canvas(argv),
+        "hex" => crate::canvas::cmd_hex(argv),
 
-        "ps" => { crate::process::print_tasks(); 0 }
+        "ps" => cmd_ps(),
         "yield" => { crate::process::yield_now(); 0 }
 
         "uname" => {
@@ -367,6 +369,68 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
             }
         }
     }
+}
+
+fn cmd_ps() -> i32 {
+    if !crate::canvas::is_rich_enabled() {
+        crate::process::print_tasks();
+        return 0;
+    }
+
+    let tasks = crate::process::task_snapshots();
+    let max_ticks = tasks.iter().map(|t| t.ticks).max().unwrap_or(1).max(1) as usize;
+    print_colored!(Color::LightCyan, Color::Black, "Tasks ({}):\n", tasks.len());
+
+    let palette_bg = crate::framebuffer::palette::SURFACE0;
+    let palette_border = crate::framebuffer::palette::SURFACE1;
+    let font_h = crate::font::FONT_H;
+    let font_w = crate::font::FONT_W;
+
+    for task in &tasks {
+        let Some((row, _)) = crate::canvas::reserve_rows(1) else {
+            break;
+        };
+        let py = row * font_h + 1;
+        let card_w = crate::framebuffer::width().saturating_sub(32).min(640);
+        crate::framebuffer::draw_rounded_chip(16, py, card_w, font_h - 2, palette_bg, palette_border);
+
+        let state_color = match task.state {
+            "running" => crate::framebuffer::palette::GREEN,
+            "ready" => crate::framebuffer::palette::SKY,
+            "sleep" => crate::framebuffer::palette::YELLOW,
+            "zombie" => crate::framebuffer::palette::RED,
+            _ => crate::framebuffer::palette::OVERLAY,
+        };
+        let pid_str = alloc::format!("PID {:<3}", task.pid);
+        crate::framebuffer::draw_text_transparent(&pid_str, 24, py, crate::framebuffer::palette::MAUVE);
+
+        let state_str = alloc::format!("{:<7}", task.state);
+        crate::framebuffer::draw_text_transparent(&state_str, 24 + 8 * font_w, py, state_color);
+        crate::framebuffer::draw_text_transparent(
+            &task.name,
+            24 + 16 * font_w,
+            py,
+            crate::framebuffer::palette::TEXT,
+        );
+
+        let bar_x = 24 + 34 * font_w;
+        let bar_max = card_w.saturating_sub(bar_x - 16 + 11 * font_w);
+        if bar_max >= 24 {
+            let fill = ((task.ticks as usize) * bar_max / max_ticks).max(if task.ticks > 0 { 3 } else { 0 });
+            crate::framebuffer::fill_rect(bar_x, py + 4, bar_max, 6, crate::framebuffer::palette::BASE);
+            if fill > 0 {
+                crate::framebuffer::fill_rect(bar_x, py + 4, fill, 6, state_color);
+            }
+            let tick_str = alloc::format!("{}t", task.ticks);
+            crate::framebuffer::draw_text_transparent(
+                &tick_str,
+                bar_x + bar_max + 8,
+                py,
+                crate::framebuffer::palette::SUBTEXT,
+            );
+        }
+    }
+    0
 }
 
 fn cmd_env() -> i32 {
