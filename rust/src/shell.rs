@@ -1,5 +1,8 @@
+use crate::canvas_core::WidgetAction;
 use crate::commands;
+use crate::framebuffer;
 use crate::line_editor::{LineEditor, MAX_LINE_LEN};
+use crate::mouse;
 use crate::vga::{self, Color};
 use crate::{print_colored, println};
 use alloc::string::String;
@@ -145,6 +148,8 @@ pub fn run_shell() -> ! {
     let mut history_index: Option<usize> = None;
     let mut completion: Option<CompletionState> = None;
     let mut reverse_search: Option<ReverseSearchState> = None;
+    let mut prev_left = false;
+    let mut prev_right = false;
 
     print_prompt();
     let (mut prompt_x, mut prompt_y) = vga::get_cursor();
@@ -155,6 +160,33 @@ pub fn run_shell() -> ! {
                 break;
             }
             crate::net::poll();
+            if let Some(action) =
+                poll_canvas_mouse(&mut prev_left, &mut prev_right, &mut editor, prompt_x, prompt_y)
+            {
+                match action {
+                    WidgetAction::RunCommand(cmd_str) => {
+                        set_input_cursor(prompt_x, prompt_y, editor.cursor());
+                        println!();
+                        print_colored!(Color::DarkGray, Color::Black, "[canvas] ");
+                        print_colored!(Color::LightCyan, Color::Black, "{}\n", cmd_str);
+                        if history.push(cmd_str.as_bytes()) {
+                            history.save();
+                        }
+                        commands::handle_command(&cmd_str);
+                        editor.clear();
+                        history_index = None;
+                        completion = None;
+                        reverse_search = None;
+                        print_prompt();
+                        (prompt_x, prompt_y) = vga::get_cursor();
+                    }
+                    WidgetAction::FillCommand(cmd_str) => {
+                        let old_len = editor.len();
+                        editor.set_line(cmd_str.as_bytes());
+                        redraw_line(prompt_x, prompt_y, &editor, old_len);
+                    }
+                }
+            }
             if unsafe { keyboard_has_char() } {
                 break;
             }
@@ -455,7 +487,7 @@ fn complete_input(
             "cd", "mkdir", "ls", "rm", "rmdir", "cp", "mv", "stat", "cat", "touch", "write",
             "syscall", "echo", "color", "calc", "ifconfig", "netinfo", "dhcp", "dns", "nslookup",
             "ping", "arp", "netstat", "curl", "fetch", "httpd", "nc", "date", "time", "mway",
-            "vmm", "panic", "reboot", "lalaufetch", "mouse", "paint", "uname", "whoami",
+            "vmm", "panic", "reboot", "lalaufetch", "mouse", "paint", "canvas", "hex", "uname", "whoami",
             "hostname", "motd", "sudo", "run", "hello", "ps", "yield", "sleep", "exit", "quit",
             "env", "export", "unset", "alias", "unalias", "grep", "head", "tail", "wc", "sort",
             "uniq", "tee", "test", "true", "false",
@@ -546,6 +578,58 @@ fn reverse_search_input(
         }
     }
     search.next_index = None;
+}
+
+fn poll_canvas_mouse(
+    prev_left: &mut bool,
+    prev_right: &mut bool,
+    editor: &mut LineEditor,
+    prompt_x: usize,
+    prompt_y: usize,
+) -> Option<WidgetAction> {
+    if !framebuffer::is_active() {
+        return None;
+    }
+
+    let st = mouse::get_state();
+    let mx = st.x.max(0) as usize;
+    let my = st.y.max(0) as usize;
+
+    crate::canvas::update_hover(mx, my);
+    framebuffer::render_mouse_cursor(mx, my);
+
+    let left_clicked = st.left && !*prev_left;
+    let right_clicked = st.right && !*prev_right;
+    *prev_left = st.left;
+    *prev_right = st.right;
+
+    if left_clicked {
+        if let Some(action) = crate::canvas::click_at(mx, my, false) {
+            return Some(action);
+        }
+        let cx = mx / crate::font::FONT_W;
+        let cy = my / crate::font::FONT_H;
+        let (cols, _) = vga::get_dimensions();
+        if cols > 0 && cy >= prompt_y {
+            let cell_abs = (cy - prompt_y) * cols + cx;
+            if cell_abs >= prompt_x && cell_abs <= prompt_x + editor.len() {
+                let target = cell_abs - prompt_x;
+                let had_sel = editor.selection().is_some();
+                editor.set_cursor(target);
+                if had_sel {
+                    redraw_line(prompt_x, prompt_y, editor, editor.len());
+                } else {
+                    set_input_cursor(prompt_x, prompt_y, editor.cursor());
+                }
+            }
+        }
+    } else if right_clicked {
+        if let Some(action) = crate::canvas::click_at(mx, my, true) {
+            return Some(action);
+        }
+    }
+
+    None
 }
 
 fn print_prompt() {
