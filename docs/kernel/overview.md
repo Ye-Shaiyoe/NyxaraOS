@@ -27,13 +27,14 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     let k_start = unsafe { &kernel_start as *const u8 as usize };
     let k_end = unsafe { &kernel_end as *const u8 as usize };
 
-    // 2. Initialize Physical Frame Allocator
+    // 2. Initialize Physical Frame Allocator (32 MB)
     pmm::init(32 * 1024 * 1024, k_start, k_end);
 
-    // 3. Setup and initialize 4 MB Kernel Heap
-    let heap_size = 4 * 1024 * 1024;
-    let heap_start = (k_end + 4095) & !4095;
-    unsafe { ALLOCATOR.init(heap_start, heap_size); }
+    // 3. Reserve VMM & Kernel Stack (0x100000..0x140000), then setup 6 MB Kernel Heap
+    let heap_base: usize = 0x200000;
+    let heap_start = heap_base.max((k_end + 4095) & !4095);
+    let heap_size = 6 * 1024 * 1024;
+    heap::init(heap_start, heap_size);
 
     // 4. Activate Virtual Memory Manager & Paging
     vmm::init();
@@ -46,15 +47,19 @@ pub extern "C" fn nyxara_rust_main() -> ! {
         mouse::set_bounds(80, 25);
     }
 
-    // 6. Initialize Syscalls, Filesystem, and Networking
+    // 6. Initialize Syscalls, ATA/NyxFS, VFS, Initrd, and Networking
     syscall::init();
+    disk::init();
+    if disk::is_available() {
+        nyxfs::init(0);
+    }
     vfs::init();
+    initrd::init();
     net::init();
 
-    // 7. Automated diagnostics and self-test
+    // 7. Automated diagnostics, scheduler setup, and interactive shell
     vmm::test_vmm();
-
-    // 8. Start interactive console
+    process::init();
     shell::run_shell();
 }
 ```
