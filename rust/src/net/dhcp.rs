@@ -1,7 +1,7 @@
-use alloc::vec::Vec;
-use super::ipv4::Ipv4Address;
 use super::ethernet::MacAddress;
+use super::ipv4::Ipv4Address;
 use super::udp;
+use alloc::vec::Vec;
 
 extern "C" {
     fn timer_get_uptime_ms() -> u32;
@@ -24,9 +24,9 @@ pub struct DhcpLease {
 fn build_dhcp_base(op: u8, xid: u32, mac: &MacAddress, options: &[u8]) -> Vec<u8> {
     let mut pkt = Vec::with_capacity(240 + options.len() + 1);
     pkt.push(op); // 1 = BootRequest
-    pkt.push(1);  // Hardware type: Ethernet
-    pkt.push(6);  // Hardware address length
-    pkt.push(0);  // Hops
+    pkt.push(1); // Hardware type: Ethernet
+    pkt.push(6); // Hardware address length
+    pkt.push(0); // Hops
     pkt.extend_from_slice(&xid.to_be_bytes());
     pkt.extend_from_slice(&0u16.to_be_bytes()); // Secs
     pkt.extend_from_slice(&0x8000u16.to_be_bytes()); // Flags: Broadcast
@@ -117,11 +117,15 @@ pub fn request_lease() -> Result<DhcpLease, &'static str> {
         if let Some(dgram) = udp::recv_from(DHCP_CLIENT_PORT) {
             if dgram.payload.len() >= 240 {
                 let rx_xid = u32::from_be_bytes([
-                    dgram.payload[4], dgram.payload[5], dgram.payload[6], dgram.payload[7]
+                    dgram.payload[4],
+                    dgram.payload[5],
+                    dgram.payload[6],
+                    dgram.payload[7],
                 ]);
                 if rx_xid == xid {
                     if let Some(msg_type) = find_option(&dgram.payload, 53) {
-                        if msg_type.len() == 1 && msg_type[0] == 2 { // 2 = Offer
+                        if msg_type.len() == 1 && msg_type[0] == 2 {
+                            // 2 = Offer
                             offered_ip.copy_from_slice(&dgram.payload[16..20]);
                             if let Some(sid) = find_option(&dgram.payload, 54) {
                                 if sid.len() >= 4 {
@@ -146,8 +150,22 @@ pub fn request_lease() -> Result<DhcpLease, &'static str> {
     // 3. DHCP Request
     let mut req_opts = Vec::new();
     req_opts.extend_from_slice(&[53, 1, 3]); // Option 53: Request (3)
-    req_opts.extend_from_slice(&[50, 4, offered_ip[0], offered_ip[1], offered_ip[2], offered_ip[3]]);
-    req_opts.extend_from_slice(&[54, 4, server_id[0], server_id[1], server_id[2], server_id[3]]);
+    req_opts.extend_from_slice(&[
+        50,
+        4,
+        offered_ip[0],
+        offered_ip[1],
+        offered_ip[2],
+        offered_ip[3],
+    ]);
+    req_opts.extend_from_slice(&[
+        54,
+        4,
+        server_id[0],
+        server_id[1],
+        server_id[2],
+        server_id[3],
+    ]);
     req_opts.extend_from_slice(&[55, 4, 1, 3, 6, 51]);
 
     let req_pkt = build_dhcp_base(1, xid, &cfg.mac, &req_opts);
@@ -160,24 +178,34 @@ pub fn request_lease() -> Result<DhcpLease, &'static str> {
         if let Some(dgram) = udp::recv_from(DHCP_CLIENT_PORT) {
             if dgram.payload.len() >= 240 {
                 let rx_xid = u32::from_be_bytes([
-                    dgram.payload[4], dgram.payload[5], dgram.payload[6], dgram.payload[7]
+                    dgram.payload[4],
+                    dgram.payload[5],
+                    dgram.payload[6],
+                    dgram.payload[7],
                 ]);
                 if rx_xid == xid {
                     if let Some(msg_type) = find_option(&dgram.payload, 53) {
-                        if msg_type.len() == 1 && msg_type[0] == 5 { // 5 = Ack
+                        if msg_type.len() == 1 && msg_type[0] == 5 {
+                            // 5 = Ack
                             let mut netmask = [255, 255, 255, 0];
                             let mut gateway = [10, 0, 2, 2];
                             let mut dns = [10, 0, 2, 3];
                             let mut lease_sec = 86400u32;
 
                             if let Some(m) = find_option(&dgram.payload, 1) {
-                                if m.len() >= 4 { netmask.copy_from_slice(&m[..4]); }
+                                if m.len() >= 4 {
+                                    netmask.copy_from_slice(&m[..4]);
+                                }
                             }
                             if let Some(gw) = find_option(&dgram.payload, 3) {
-                                if gw.len() >= 4 { gateway.copy_from_slice(&gw[..4]); }
+                                if gw.len() >= 4 {
+                                    gateway.copy_from_slice(&gw[..4]);
+                                }
                             }
                             if let Some(ns) = find_option(&dgram.payload, 6) {
-                                if ns.len() >= 4 { dns.copy_from_slice(&ns[..4]); }
+                                if ns.len() >= 4 {
+                                    dns.copy_from_slice(&ns[..4]);
+                                }
                             }
                             if let Some(ls) = find_option(&dgram.payload, 51) {
                                 if ls.len() >= 4 {

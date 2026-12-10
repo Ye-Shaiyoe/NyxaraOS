@@ -12,7 +12,11 @@ pub fn init() -> bool {
     let sectors = unsafe { ata_identify() };
     if sectors > 0 {
         unsafe { DISK_AVAILABLE = true };
-        crate::logln!("[Disk] ATA disk detected: {} sectors ({} KB).", sectors, sectors as u32 * 512 / 1024);
+        crate::logln!(
+            "[Disk] ATA disk detected: {} sectors ({} KB).",
+            sectors,
+            sectors as u32 * 512 / 1024
+        );
         true
     } else {
         crate::logln!("[Disk] No ATA disk detected.");

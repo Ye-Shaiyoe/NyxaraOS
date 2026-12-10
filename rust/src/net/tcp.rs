@@ -1,6 +1,6 @@
+use super::ipv4::{self, Ipv4Address, Ipv4Packet, PROTO_TCP};
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
-use super::ipv4::{self, Ipv4Address, Ipv4Packet, PROTO_TCP};
 
 extern "C" {
     fn timer_get_uptime_ms() -> u32;
@@ -180,7 +180,9 @@ fn synfin_len(flags: u16) -> u32 {
 }
 
 fn isn(port: u16) -> u32 {
-    now_ms().wrapping_mul(1_103_515_245).wrapping_add((port as u32).wrapping_mul(40_503))
+    now_ms()
+        .wrapping_mul(1_103_515_245)
+        .wrapping_add((port as u32).wrapping_mul(40_503))
 }
 
 struct SafeTcpManager(UnsafeCell<Vec<TcpSocket>>);
@@ -218,7 +220,11 @@ fn send_segment(sock: &TcpSocket, flags: u16, payload: &[u8]) -> Result<(), &'st
         ack: sock.remote_seq,
         flags,
         window: 8192,
-        mss: if (flags & TCP_SYN) != 0 { Some(LOCAL_MSS) } else { None },
+        mss: if (flags & TCP_SYN) != 0 {
+            Some(LOCAL_MSS)
+        } else {
+            None
+        },
         payload: payload.to_vec(),
     };
 
@@ -452,7 +458,11 @@ pub struct TcpStream {
 
 static mut NEXT_CLIENT_PORT: u16 = 49152;
 
-pub fn connect(remote_ip: Ipv4Address, remote_port: u16, timeout_ms: u32) -> Result<TcpStream, &'static str> {
+pub fn connect(
+    remote_ip: Ipv4Address,
+    remote_port: u16,
+    timeout_ms: u32,
+) -> Result<TcpStream, &'static str> {
     let local_port = unsafe {
         let p = NEXT_CLIENT_PORT;
         NEXT_CLIENT_PORT = if p >= 65000 { 49152 } else { p + 1 };
@@ -536,7 +546,10 @@ impl TcpStream {
             if !sock.rx_buf.is_empty() {
                 return Ok(core::mem::replace(&mut sock.rx_buf, Vec::new()));
             }
-            if sock.peer_closed || sock.state == TcpState::Closed || sock.state == TcpState::CloseWait {
+            if sock.peer_closed
+                || sock.state == TcpState::Closed
+                || sock.state == TcpState::CloseWait
+            {
                 return Ok(Vec::new());
             }
             if now_ms().wrapping_sub(start) >= timeout_ms {
@@ -611,7 +624,8 @@ pub fn service_http_server(port: u16) -> bool {
         if sock.free || sock.is_listener {
             continue;
         }
-        if sock.local_port == port && sock.state == TcpState::Established && !sock.rx_buf.is_empty() {
+        if sock.local_port == port && sock.state == TcpState::Established && !sock.rx_buf.is_empty()
+        {
             if let Ok(req_str) = core::str::from_utf8(&sock.rx_buf) {
                 let resp = super::http::handle_http_request(req_str);
                 sock.rx_buf.clear();

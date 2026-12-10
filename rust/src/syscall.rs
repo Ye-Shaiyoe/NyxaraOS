@@ -164,7 +164,11 @@ fn sys_read(fd: i32, buf: *mut u8, count: usize) -> i32 {
                             break;
                         }
                     } else {
-                        return if read_bytes > 0 { read_bytes as i32 } else { EFAULT };
+                        return if read_bytes > 0 {
+                            read_bytes as i32
+                        } else {
+                            EFAULT
+                        };
                     }
                 }
             } else {

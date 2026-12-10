@@ -3,7 +3,12 @@ use alloc::vec::Vec;
 
 use super::superblock::Superblock;
 
-pub fn read_file_data(disk_offset: u32, sb: &Superblock, start_block: u16, size: u32) -> Option<Vec<u8>> {
+pub fn read_file_data(
+    disk_offset: u32,
+    sb: &Superblock,
+    start_block: u16,
+    size: u32,
+) -> Option<Vec<u8>> {
     if size == 0 {
         return Some(Vec::new());
     }

@@ -1,14 +1,14 @@
-pub mod superblock;
 pub mod dir;
 pub mod file;
+pub mod superblock;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 
+use self::dir::{DirOps, TYPE_DIR, TYPE_FILE};
+use self::file::{read_file_data, write_file_data, BitmapOps};
 use self::superblock::Superblock;
-use self::dir::{DirOps, TYPE_FILE, TYPE_DIR};
-use self::file::{BitmapOps, read_file_data, write_file_data};
 use crate::disk::SECTOR_SIZE;
 
 const NYXFS_DISK_SECTORS: u32 = 2880;
@@ -78,7 +78,9 @@ pub fn init(disk_offset: u32) -> bool {
 
     crate::logln!(
         "[NyxFS] Mounted at disk offset {}, data at LBA {}, {} max entries.",
-        disk_offset, sb.data_start_lba, sb.max_entries
+        disk_offset,
+        sb.data_start_lba,
+        sb.max_entries
     );
     true
 }
@@ -108,7 +110,9 @@ pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32> {
     let ops = dir_ops(s);
     let bmap = bitmap_ops(s);
 
-    let sectors_needed = if data.is_empty() { 1 } else {
+    let sectors_needed = if data.is_empty() {
+        1
+    } else {
         (data.len() + SECTOR_SIZE - 1) / SECTOR_SIZE
     };
 
@@ -116,7 +120,9 @@ pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32> {
         if existing.entry_type != TYPE_FILE {
             return Err(-21);
         }
-        let old_sectors = if existing.size == 0 { 1 } else {
+        let old_sectors = if existing.size == 0 {
+            1
+        } else {
             (existing.size as usize + SECTOR_SIZE - 1) / SECTOR_SIZE
         };
         bmap.free_blocks(existing.start_block as usize, old_sectors);
@@ -140,7 +146,8 @@ pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32> {
         bmap.free_blocks(block as usize, sectors_needed);
         return Err(-5);
     }
-    ops.create_entry(name, TYPE_FILE, block, data.len() as u32).ok_or(-28)?;
+    ops.create_entry(name, TYPE_FILE, block, data.len() as u32)
+        .ok_or(-28)?;
     Ok(())
 }
 
@@ -154,7 +161,9 @@ pub fn delete_file(name: &str) -> Result<(), i32> {
         return Err(-21);
     }
 
-    let sectors = if entry.size == 0 { 1 } else {
+    let sectors = if entry.size == 0 {
+        1
+    } else {
         (entry.size as usize + SECTOR_SIZE - 1) / SECTOR_SIZE
     };
     bmap.free_blocks(entry.start_block as usize, sectors);
@@ -227,7 +236,8 @@ pub fn read_file_offset(name: &str, offset: usize, buf: &mut [u8]) -> Result<usi
             return Err(-5);
         }
         let chunk = (SECTOR_SIZE - sec_offset).min(to_read - bytes_read);
-        buf[bytes_read..bytes_read + chunk].copy_from_slice(&sector_buf[sec_offset..sec_offset + chunk]);
+        buf[bytes_read..bytes_read + chunk]
+            .copy_from_slice(&sector_buf[sec_offset..sec_offset + chunk]);
         bytes_read += chunk;
         sec += 1;
         sec_offset = 0;

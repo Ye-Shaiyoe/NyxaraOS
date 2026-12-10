@@ -1,6 +1,6 @@
-use alloc::vec::Vec;
 use super::ipv4::{self, Ipv4Address};
 use super::udp;
+use alloc::vec::Vec;
 
 extern "C" {
     fn timer_get_uptime_ms() -> u32;
@@ -55,13 +55,13 @@ pub fn resolve(hostname: &str, timeout_ms: u32) -> Result<Ipv4Address, &'static 
     let mut query = Vec::with_capacity(12 + qname.len() + 4);
     query.extend_from_slice(&tx_id.to_be_bytes());
     query.extend_from_slice(&0x0100u16.to_be_bytes()); // Flags: Standard query, Recursion Desired
-    query.extend_from_slice(&1u16.to_be_bytes());      // Questions: 1
-    query.extend_from_slice(&0u16.to_be_bytes());      // Answers: 0
-    query.extend_from_slice(&0u16.to_be_bytes());      // Authority: 0
-    query.extend_from_slice(&0u16.to_be_bytes());      // Additional: 0
+    query.extend_from_slice(&1u16.to_be_bytes()); // Questions: 1
+    query.extend_from_slice(&0u16.to_be_bytes()); // Answers: 0
+    query.extend_from_slice(&0u16.to_be_bytes()); // Authority: 0
+    query.extend_from_slice(&0u16.to_be_bytes()); // Additional: 0
     query.extend_from_slice(&qname);
-    query.extend_from_slice(&1u16.to_be_bytes());      // Type: A (Host Address)
-    query.extend_from_slice(&1u16.to_be_bytes());      // Class: IN (Internet)
+    query.extend_from_slice(&1u16.to_be_bytes()); // Type: A (Host Address)
+    query.extend_from_slice(&1u16.to_be_bytes()); // Class: IN (Internet)
 
     udp::clear_port(DNS_CLIENT_PORT);
     let _ = udp::send_to(cfg.dns, DNS_CLIENT_PORT, DNS_PORT, &query);
@@ -117,7 +117,8 @@ pub fn resolve(hostname: &str, timeout_ms: u32) -> Result<Ipv4Address, &'static 
                 let rdlength = u16::from_be_bytes([data[offset + 8], data[offset + 9]]) as usize;
                 offset += 10;
 
-                if atype == 1 && rdlength == 4 { // Type A
+                if atype == 1 && rdlength == 4 {
+                    // Type A
                     if offset + 4 <= data.len() {
                         let mut ip = [0u8; 4];
                         ip.copy_from_slice(&data[offset..offset + 4]);

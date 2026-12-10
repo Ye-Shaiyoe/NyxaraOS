@@ -159,7 +159,13 @@ fn build_user_frame(slot: usize, eip: usize) -> *mut Registers {
     frame
 }
 
-fn register_task(slot: usize, parent_pid: u32, page_dir: usize, frame: *mut Registers, name: &[u8; 16]) -> u32 {
+fn register_task(
+    slot: usize,
+    parent_pid: u32,
+    page_dir: usize,
+    frame: *mut Registers,
+    name: &[u8; 16],
+) -> u32 {
     let pid = unsafe { NEXT_PID };
     unsafe {
         NEXT_PID += 1;
@@ -564,7 +570,11 @@ pub fn wait_current(regs: &mut Registers, pid: i32, status: *mut i32) -> i32 {
             }
         }
         let woken = TASKS[cur].woken;
-        crate::logln!("[Process] Task {} resumed after child {} exited.", my_pid, woken);
+        crate::logln!(
+            "[Process] Task {} resumed after child {} exited.",
+            my_pid,
+            woken
+        );
         woken
     }
 }
@@ -598,11 +608,7 @@ pub fn wait_kernel(pid: u32) -> i32 {
                 if TASKS[i].state == TaskState::Zombie {
                     let code = TASKS[i].exit_code;
                     TASKS[i].state = TaskState::Empty;
-                    crate::logln!(
-                        "[Process] Shell reaped child {} (exit code {}).",
-                        pid,
-                        code
-                    );
+                    crate::logln!("[Process] Shell reaped child {} (exit code {}).", pid, code);
                     return code;
                 }
                 break;
@@ -755,11 +761,7 @@ pub fn print_tasks() {
     for task in task_snapshots() {
         println!(
             "{:<4} {:<5} {:<8} {:<6} {}",
-            task.pid,
-            task.parent_pid,
-            task.state,
-            task.ticks,
-            task.name
+            task.pid, task.parent_pid, task.state, task.ticks, task.name
         );
     }
 }

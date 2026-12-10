@@ -1,9 +1,9 @@
+use super::dns;
+use super::ipv4;
+use super::tcp;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use alloc::format;
-use super::dns;
-use super::tcp;
-use super::ipv4;
 
 pub fn parse_url(url: &str) -> (String, u16, String) {
     let mut s = url.trim();
@@ -77,8 +77,12 @@ pub fn handle_http_request(req_text: &str) -> String {
 
     if path == "/" || path == "/index.html" {
         let cfg = super::get_config();
-        let ip_str = cfg.map(|c| ipv4::format_ip(&c.ip)).unwrap_or_else(|| String::from("0.0.0.0"));
-        let mac_str = cfg.map(|c| super::ethernet::format_mac(&c.mac)).unwrap_or_else(|| String::from("00:00:00:00:00:00"));
+        let ip_str = cfg
+            .map(|c| ipv4::format_ip(&c.ip))
+            .unwrap_or_else(|| String::from("0.0.0.0"));
+        let mac_str = cfg
+            .map(|c| super::ethernet::format_mac(&c.mac))
+            .unwrap_or_else(|| String::from("00:00:00:00:00:00"));
         let uptime_ms = unsafe { super::timer_get_uptime_ms() };
 
         let body = format!(
@@ -115,7 +119,11 @@ pub fn handle_http_request(req_text: &str) -> String {
 
     // Attempt to serve from VFS
     if let Some(file_data) = crate::vfs::read_file(path) {
-        let content_type = if path.ends_with(".html") { "text/html" } else { "text/plain" };
+        let content_type = if path.ends_with(".html") {
+            "text/html"
+        } else {
+            "text/plain"
+        };
         let header = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             content_type, file_data.len()

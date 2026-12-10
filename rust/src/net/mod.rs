@@ -229,9 +229,7 @@ pub fn ipv4_send(dst_ip: Ipv4Address, proto: u8, payload: Vec<u8>) -> Result<(),
     loop {
         let end = core::cmp::min(off + max_payload, payload.len());
         let more = end < payload.len();
-        let flags_frag = 0x4000u16
-            | if more { 0x2000 } else { 0 }
-            | ((off / 8) as u16 & 0x1FFF);
+        let flags_frag = 0x4000u16 | if more { 0x2000 } else { 0 } | ((off / 8) as u16 & 0x1FFF);
 
         let ip_pkt = ipv4::Ipv4Packet {
             tos: 0,

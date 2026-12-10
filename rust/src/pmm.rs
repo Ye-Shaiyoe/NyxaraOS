@@ -10,7 +10,11 @@ static mut USED_FRAMES: usize = 0;
 pub fn init(mem_size: usize, kernel_start: usize, kernel_end: usize) {
     let pages = mem_size / PAGE_SIZE;
     unsafe {
-        TOTAL_FRAMES = if pages > TOTAL_PAGES { TOTAL_PAGES } else { pages };
+        TOTAL_FRAMES = if pages > TOTAL_PAGES {
+            TOTAL_PAGES
+        } else {
+            pages
+        };
         USED_FRAMES = TOTAL_FRAMES;
 
         let end_idx = (TOTAL_FRAMES + 31) / 32;

@@ -68,7 +68,11 @@ pub fn read_superblock(disk_offset: u32) -> Option<Superblock> {
         return None;
     }
     let sb = Superblock::from_bytes(&buf);
-    if sb.is_valid() { Some(sb) } else { None }
+    if sb.is_valid() {
+        Some(sb)
+    } else {
+        None
+    }
 }
 
 pub fn write_superblock(disk_offset: u32, sb: &Superblock) -> bool {
@@ -109,6 +113,10 @@ pub fn format_disk(disk_offset: u32, total_sectors: u32) -> Option<Superblock> {
         return None;
     }
 
-    crate::logln!("[NyxFS] Formatted disk: {} sectors, data starts at LBA {}.", total_sectors, sb.data_start_lba);
+    crate::logln!(
+        "[NyxFS] Formatted disk: {} sectors, data starts at LBA {}.",
+        total_sectors,
+        sb.data_start_lba
+    );
     Some(sb)
 }

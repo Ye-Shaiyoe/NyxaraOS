@@ -1,7 +1,7 @@
+use crate::framebuffer;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use core::fmt::{self, Write};
-use crate::framebuffer;
 
 struct SafeCapture(UnsafeCell<Option<Vec<u8>>>);
 unsafe impl Sync for SafeCapture {}
@@ -43,44 +43,44 @@ extern "C" {
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
-    Black        = 0,
-    Blue         = 1,
-    Green        = 2,
-    Cyan         = 3,
-    Red          = 4,
-    Magenta      = 5,
-    Brown        = 6,
-    LightGray    = 7,
-    DarkGray     = 8,
-    LightBlue    = 9,
-    LightGreen   = 10,
-    LightCyan    = 11,
-    LightRed     = 12,
+    Black = 0,
+    Blue = 1,
+    Green = 2,
+    Cyan = 3,
+    Red = 4,
+    Magenta = 5,
+    Brown = 6,
+    LightGray = 7,
+    DarkGray = 8,
+    LightBlue = 9,
+    LightGreen = 10,
+    LightCyan = 11,
+    LightRed = 12,
     LightMagenta = 13,
-    Yellow       = 14,
-    White        = 15,
+    Yellow = 14,
+    White = 15,
 }
 
 impl Color {
     pub fn from_u8(val: u8) -> Self {
         match val {
-            0  => Color::Black,
-            1  => Color::Blue,
-            2  => Color::Green,
-            3  => Color::Cyan,
-            4  => Color::Red,
-            5  => Color::Magenta,
-            6  => Color::Brown,
-            7  => Color::LightGray,
-            8  => Color::DarkGray,
-            9  => Color::LightBlue,
+            0 => Color::Black,
+            1 => Color::Blue,
+            2 => Color::Green,
+            3 => Color::Cyan,
+            4 => Color::Red,
+            5 => Color::Magenta,
+            6 => Color::Brown,
+            7 => Color::LightGray,
+            8 => Color::DarkGray,
+            9 => Color::LightBlue,
             10 => Color::LightGreen,
             11 => Color::LightCyan,
             12 => Color::LightRed,
             13 => Color::LightMagenta,
             14 => Color::Yellow,
             15 => Color::White,
-            _  => Color::White,
+            _ => Color::White,
         }
     }
 
@@ -103,7 +103,9 @@ impl Write for VgaWriter {
             if framebuffer::is_active() {
                 framebuffer::putchar(byte);
             } else {
-                unsafe { vga_putchar(byte); }
+                unsafe {
+                    vga_putchar(byte);
+                }
             }
         }
         Ok(())
@@ -119,7 +121,9 @@ pub fn set_color(fg: Color, bg: Color) {
     if framebuffer::is_active() {
         framebuffer::set_color(fg.to_rgb(), bg.to_rgb());
     } else {
-        unsafe { vga_set_color(fg as u8, bg as u8); }
+        unsafe {
+            vga_set_color(fg as u8, bg as u8);
+        }
     }
 }
 
@@ -137,7 +141,9 @@ pub fn clear_screen() {
     if framebuffer::is_active() {
         framebuffer::clear_screen();
     } else {
-        unsafe { vga_clear(); }
+        unsafe {
+            vga_clear();
+        }
     }
 }
 
@@ -145,7 +151,9 @@ pub fn backspace() {
     if framebuffer::is_active() {
         framebuffer::putchar(b'\x08');
     } else {
-        unsafe { vga_backspace(); }
+        unsafe {
+            vga_backspace();
+        }
     }
 }
 
@@ -155,7 +163,9 @@ pub fn get_cursor() -> (usize, usize) {
     } else {
         let mut x: usize = 0;
         let mut y: usize = 0;
-        unsafe { vga_get_cursor(&mut x, &mut y); }
+        unsafe {
+            vga_get_cursor(&mut x, &mut y);
+        }
         (x, y)
     }
 }
@@ -164,7 +174,9 @@ pub fn set_cursor(x: usize, y: usize) {
     if framebuffer::is_active() {
         framebuffer::set_cursor(x, y);
     } else {
-        unsafe { vga_set_cursor(x, y); }
+        unsafe {
+            vga_set_cursor(x, y);
+        }
     }
 }
 
@@ -175,7 +187,9 @@ pub fn putchar(c: u8) {
     if framebuffer::is_active() {
         framebuffer::putchar(c);
     } else {
-        unsafe { vga_putchar(c); }
+        unsafe {
+            vga_putchar(c);
+        }
     }
 }
 
@@ -185,7 +199,9 @@ pub fn putchar_at(c: u8, color: u8, x: usize, y: usize) {
         let bg = Color::from_u8((color >> 4) & 0x0F).to_rgb();
         framebuffer::putchar_at(c, fg, bg, x, y);
     } else {
-        unsafe { vga_putchar_at(c, color, x, y); }
+        unsafe {
+            vga_putchar_at(c, color, x, y);
+        }
     }
 }
 

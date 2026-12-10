@@ -28,8 +28,10 @@ impl CanvasWidget {
             return false;
         }
         let wy = self.y as usize;
-        px >= self.x && px < self.x.saturating_add(self.w)
-            && py >= wy && py < wy.saturating_add(self.h)
+        px >= self.x
+            && px < self.x.saturating_add(self.w)
+            && py >= wy
+            && py < wy.saturating_add(self.h)
     }
 }
 
@@ -90,7 +92,11 @@ impl HitboxRegistry {
     }
 
     /// Update hovered widget and return `(unhovered, hovered)` only when selection changes.
-    pub fn update_hover(&mut self, px: usize, py: usize) -> (Option<CanvasWidget>, Option<CanvasWidget>) {
+    pub fn update_hover(
+        &mut self,
+        px: usize,
+        py: usize,
+    ) -> (Option<CanvasWidget>, Option<CanvasWidget>) {
         let next = self.hit_test(px, py);
         if next == self.hovered {
             return (None, None);
@@ -184,7 +190,9 @@ fn next_ppm_token(data: &[u8], pos: &mut usize) -> Option<String> {
     while *pos < data.len() && !data[*pos].is_ascii_whitespace() && data[*pos] != b'#' {
         *pos += 1;
     }
-    core::str::from_utf8(&data[start..*pos]).ok().map(String::from)
+    core::str::from_utf8(&data[start..*pos])
+        .ok()
+        .map(String::from)
 }
 
 pub fn parse_ppm(data: &[u8]) -> Result<PpmImage, &'static str> {

@@ -160,9 +160,13 @@ pub fn run_shell() -> ! {
                 break;
             }
             crate::net::poll();
-            if let Some(action) =
-                poll_canvas_mouse(&mut prev_left, &mut prev_right, &mut editor, prompt_x, prompt_y)
-            {
+            if let Some(action) = poll_canvas_mouse(
+                &mut prev_left,
+                &mut prev_right,
+                &mut editor,
+                prompt_x,
+                prompt_y,
+            ) {
                 match action {
                     WidgetAction::RunCommand(cmd_str) => {
                         set_input_cursor(prompt_x, prompt_y, editor.cursor());
@@ -393,7 +397,12 @@ fn set_input_cursor(prompt_x: usize, prompt_y: usize, offset: usize) {
     }
 }
 
-fn move_input_cursor(editor: &mut LineEditor, prompt_x: usize, prompt_y: usize, op: fn(&mut LineEditor)) {
+fn move_input_cursor(
+    editor: &mut LineEditor,
+    prompt_x: usize,
+    prompt_y: usize,
+    op: fn(&mut LineEditor),
+) {
     let had_selection = editor.selection().is_some();
     op(editor);
     if had_selection {
@@ -483,14 +492,80 @@ fn complete_input(
         }
     } else if is_command_pos {
         for name in [
-            "help", "clear", "about", "version", "sysinfo", "free", "meminfo", "uptime", "pwd",
-            "cd", "mkdir", "ls", "rm", "rmdir", "cp", "mv", "stat", "cat", "touch", "write",
-            "syscall", "echo", "color", "calc", "ifconfig", "netinfo", "dhcp", "dns", "nslookup",
-            "ping", "arp", "netstat", "curl", "fetch", "httpd", "nc", "date", "time", "mway",
-            "vmm", "panic", "reboot", "lalaufetch", "mouse", "paint", "canvas", "hex", "uname", "whoami",
-            "hostname", "motd", "sudo", "run", "hello", "ps", "yield", "sleep", "exit", "quit",
-            "env", "export", "unset", "alias", "unalias", "grep", "head", "tail", "wc", "sort",
-            "uniq", "tee", "test", "true", "false",
+            "help",
+            "clear",
+            "about",
+            "version",
+            "sysinfo",
+            "free",
+            "meminfo",
+            "uptime",
+            "pwd",
+            "cd",
+            "mkdir",
+            "ls",
+            "rm",
+            "rmdir",
+            "cp",
+            "mv",
+            "stat",
+            "cat",
+            "touch",
+            "write",
+            "syscall",
+            "echo",
+            "color",
+            "calc",
+            "ifconfig",
+            "netinfo",
+            "dhcp",
+            "dns",
+            "nslookup",
+            "ping",
+            "arp",
+            "netstat",
+            "curl",
+            "fetch",
+            "httpd",
+            "nc",
+            "date",
+            "time",
+            "mway",
+            "vmm",
+            "panic",
+            "reboot",
+            "lalaufetch",
+            "mouse",
+            "paint",
+            "canvas",
+            "hex",
+            "uname",
+            "whoami",
+            "hostname",
+            "motd",
+            "sudo",
+            "run",
+            "hello",
+            "ps",
+            "yield",
+            "sleep",
+            "exit",
+            "quit",
+            "env",
+            "export",
+            "unset",
+            "alias",
+            "unalias",
+            "grep",
+            "head",
+            "tail",
+            "wc",
+            "sort",
+            "uniq",
+            "tee",
+            "test",
+            "true",
+            "false",
         ] {
             if name.as_bytes().starts_with(prefix) && name.len() > prefix.len() {
                 candidates.push(String::from(name));

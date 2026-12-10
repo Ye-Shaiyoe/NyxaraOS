@@ -1,6 +1,6 @@
+use super::ipv4::{self, Ipv4Address, Ipv4Packet, PROTO_UDP};
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
-use super::ipv4::{self, Ipv4Address, Ipv4Packet, PROTO_UDP};
 
 #[derive(Debug, Clone)]
 pub struct UdpPacket {

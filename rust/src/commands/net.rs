@@ -1,6 +1,6 @@
-use crate::vga::Color;
-use crate::{print, println, print_colored};
 use super::utils::print_pad_right;
+use crate::vga::Color;
+use crate::{print, print_colored, println};
 
 extern "C" {
     fn keyboard_has_char() -> bool;
@@ -19,8 +19,10 @@ pub fn cmd_ifconfig(args: &str) {
             if let (Some(ip), Some(mask), Some(gw)) = (ip_opt, mask_opt, gw_opt) {
                 crate::net::update_config(ip, mask, gw);
                 print_colored!(Color::LightGreen, Color::Black, "[OK] ");
-                println!("Network eth0 updated: IP={}, Mask={}, Gateway={}",
-                    parts[0], parts[1], parts[2]);
+                println!(
+                    "Network eth0 updated: IP={}, Mask={}, Gateway={}",
+                    parts[0], parts[1], parts[2]
+                );
                 println!("Configuration saved to /etc/network.conf in VFS.");
                 return;
             }
@@ -41,20 +43,37 @@ pub fn cmd_ifconfig(args: &str) {
     match crate::net::get_config() {
         Some(cfg) => {
             let (rx_pkts, tx_pkts, rx_bytes, tx_bytes) = crate::net::get_stats();
-            let status = if cfg.is_up { "UP, BROADCAST, RUNNING" } else { "DOWN" };
+            let status = if cfg.is_up {
+                "UP, BROADCAST, RUNNING"
+            } else {
+                "DOWN"
+            };
 
             print_colored!(Color::LightCyan, Color::Black, "eth0: ");
             println!("flags=<{}> mtu 1500", status);
-            println!("      inet {}  netmask {}  gateway {}",
+            println!(
+                "      inet {}  netmask {}  gateway {}",
                 crate::net::format_ip(&cfg.ip),
                 crate::net::format_ip(&cfg.netmask),
-                crate::net::format_ip(&cfg.gateway));
+                crate::net::format_ip(&cfg.gateway)
+            );
             println!("      nameserver {}", crate::net::format_ip(&cfg.dns));
-            println!("      ether {} (Realtek RTL8139)", crate::net::format_mac(&cfg.mac));
-            println!("      RX packets {}  bytes {} ({})",
-                rx_pkts, rx_bytes, if rx_bytes < 1024 { "B" } else { "KB" });
-            println!("      TX packets {}  bytes {} ({})",
-                tx_pkts, tx_bytes, if tx_bytes < 1024 { "B" } else { "KB" });
+            println!(
+                "      ether {} (Realtek RTL8139)",
+                crate::net::format_mac(&cfg.mac)
+            );
+            println!(
+                "      RX packets {}  bytes {} ({})",
+                rx_pkts,
+                rx_bytes,
+                if rx_bytes < 1024 { "B" } else { "KB" }
+            );
+            println!(
+                "      TX packets {}  bytes {} ({})",
+                tx_pkts,
+                tx_bytes,
+                if tx_bytes < 1024 { "B" } else { "KB" }
+            );
         }
         None => {
             print_colored!(Color::LightRed, Color::Black, "Error: ");
@@ -87,7 +106,11 @@ pub fn cmd_ping(args: &str) {
         }
     };
 
-    println!("PING {} ({}) 32 bytes of ICMP data:", host, crate::net::format_ip(&target_ip));
+    println!(
+        "PING {} ({}) 32 bytes of ICMP data:",
+        host,
+        crate::net::format_ip(&target_ip)
+    );
 
     let mut transmitted = 0;
     let mut received = 0;
@@ -97,8 +120,12 @@ pub fn cmd_ping(args: &str) {
         match crate::net::send_ping(target_ip, seq, 1500) {
             Ok(rtt) => {
                 received += 1;
-                println!("32 bytes from {}: icmp_seq={} ttl=64 time={} ms",
-                    crate::net::format_ip(&target_ip), seq, rtt);
+                println!(
+                    "32 bytes from {}: icmp_seq={} ttl=64 time={} ms",
+                    crate::net::format_ip(&target_ip),
+                    seq,
+                    rtt
+                );
             }
             Err(e) => {
                 println!("From {}: icmp_seq={} {}", host, seq, e);
@@ -107,8 +134,15 @@ pub fn cmd_ping(args: &str) {
     }
 
     println!("\n--- {} ping statistics ---", host);
-    let loss = if transmitted > 0 { ((transmitted - received) * 100) / transmitted } else { 0 };
-    println!("{} packets transmitted, {} received, {}% packet loss", transmitted, received, loss);
+    let loss = if transmitted > 0 {
+        ((transmitted - received) * 100) / transmitted
+    } else {
+        0
+    };
+    println!(
+        "{} packets transmitted, {} received, {}% packet loss",
+        transmitted, received, loss
+    );
 }
 
 pub fn cmd_dhcp() {
@@ -120,8 +154,14 @@ pub fn cmd_dhcp() {
             print_colored!(Color::LightGreen, Color::Black, "[OK] ");
             println!("DHCP lease acquired successfully:");
             println!("      Assigned IP : {}", crate::net::format_ip(&lease.ip));
-            println!("      Subnet Mask : {}", crate::net::format_ip(&lease.netmask));
-            println!("      Gateway     : {}", crate::net::format_ip(&lease.gateway));
+            println!(
+                "      Subnet Mask : {}",
+                crate::net::format_ip(&lease.netmask)
+            );
+            println!(
+                "      Gateway     : {}",
+                crate::net::format_ip(&lease.gateway)
+            );
             println!("      DNS Server  : {}", crate::net::format_ip(&lease.dns));
             println!("      Lease Time  : {} seconds", lease.lease_sec);
             println!("Configuration applied and saved to /etc/network.conf.");
@@ -166,7 +206,11 @@ pub fn cmd_arp(args: &str) {
     }
 
     let table = crate::net::arp::get_table();
-    print_colored!(Color::LightCyan, Color::Black, "Dynamic ARP Table Entries:\n");
+    print_colored!(
+        Color::LightCyan,
+        Color::Black,
+        "Dynamic ARP Table Entries:\n"
+    );
     if table.is_empty() {
         println!("  (ARP cache is empty)");
         return;
@@ -192,7 +236,11 @@ pub fn cmd_arp(args: &str) {
 }
 
 pub fn cmd_netstat() {
-    print_colored!(Color::LightCyan, Color::Black, "Network Subsystem Status:\n");
+    print_colored!(
+        Color::LightCyan,
+        Color::Black,
+        "Network Subsystem Status:\n"
+    );
     if let Some(cfg) = crate::net::get_config() {
         let status = if cfg.is_up { "UP, RUNNING" } else { "DOWN" };
         let (rx_pkts, tx_pkts, rx_bytes, tx_bytes) = crate::net::get_stats();
@@ -203,11 +251,19 @@ pub fn cmd_netstat() {
         println!("  Link Status     : {}", status);
         println!("  MAC Address     : {}", crate::net::format_mac(&cfg.mac));
         println!("  IPv4 Address    : {}", crate::net::format_ip(&cfg.ip));
-        println!("  Subnet Mask     : {}", crate::net::format_ip(&cfg.netmask));
-        println!("  Default Gateway : {}", crate::net::format_ip(&cfg.gateway));
+        println!(
+            "  Subnet Mask     : {}",
+            crate::net::format_ip(&cfg.netmask)
+        );
+        println!(
+            "  Default Gateway : {}",
+            crate::net::format_ip(&cfg.gateway)
+        );
         println!("  DNS Server      : {}", crate::net::format_ip(&cfg.dns));
-        println!("  Traffic Stats   : RX {} pkts ({} B), TX {} pkts ({} B)",
-            rx_pkts, rx_bytes, tx_pkts, tx_bytes);
+        println!(
+            "  Traffic Stats   : RX {} pkts ({} B), TX {} pkts ({} B)",
+            rx_pkts, rx_bytes, tx_pkts, tx_bytes
+        );
         println!("  Active Sockets  : {} TCP sockets", tcp_sockets);
         println!("  ARP Entries     : {} cached", arp_count);
     } else {
@@ -246,7 +302,9 @@ pub fn cmd_httpd(args: &str) {
     }
 
     let cfg = crate::net::get_config();
-    let ip_str = cfg.map(|c| crate::net::format_ip(&c.ip)).unwrap_or_else(|| alloc::string::String::from("0.0.0.0"));
+    let ip_str = cfg
+        .map(|c| crate::net::format_ip(&c.ip))
+        .unwrap_or_else(|| alloc::string::String::from("0.0.0.0"));
 
     print_colored!(Color::LightGreen, Color::Black, "[HTTPD] ");
     println!("Nyxara Micro HTTP Server listening on {}:{}", ip_str, port);
@@ -268,7 +326,9 @@ pub fn cmd_httpd(args: &str) {
             }
         }
 
-        unsafe { core::arch::asm!("hlt"); }
+        unsafe {
+            core::arch::asm!("hlt");
+        }
     }
 }
 
@@ -315,17 +375,28 @@ pub fn cmd_nc(args: &str) {
 
     if is_udp {
         match crate::net::udp::send_to(target_ip, 49152, port, message.as_bytes()) {
-            Ok(_) => println!("Sent {} UDP bytes to {}:{}.", message.len(), target_ip_str, port),
+            Ok(_) => println!(
+                "Sent {} UDP bytes to {}:{}.",
+                message.len(),
+                target_ip_str,
+                port
+            ),
             Err(e) => println!("Error sending UDP: {}", e),
         }
     } else {
         match crate::net::tcp::connect(target_ip, port, 3000) {
             Ok(mut stream) => {
                 let _ = stream.write(message.as_bytes());
-                println!("Connected and sent {} TCP bytes. Awaiting response...", message.len());
+                println!(
+                    "Connected and sent {} TCP bytes. Awaiting response...",
+                    message.len()
+                );
                 let resp = stream.read(2000).unwrap_or_default();
                 if !resp.is_empty() {
-                    println!("Received: {}", alloc::string::String::from_utf8_lossy(&resp));
+                    println!(
+                        "Received: {}",
+                        alloc::string::String::from_utf8_lossy(&resp)
+                    );
                 }
                 stream.close();
             }

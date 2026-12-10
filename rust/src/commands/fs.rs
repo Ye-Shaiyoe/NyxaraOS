@@ -1,8 +1,8 @@
-use crate::vga::Color;
-use crate::vfs::InodeType;
-use crate::{print, println, print_colored};
-use alloc::string::String;
 use super::utils::print_pad_right;
+use crate::vfs::InodeType;
+use crate::vga::Color;
+use crate::{print, print_colored, println};
+use alloc::string::String;
 
 fn two_paths(args: &[String]) -> Option<(&str, &str)> {
     if args.len() != 2 {
@@ -98,7 +98,10 @@ pub fn cmd_rmdir(args: &[String]) -> i32 {
     };
     if crate::vfs::remove_dir(path).is_err() {
         print_colored!(Color::LightRed, Color::Black, "Error: ");
-        println!("Cannot remove directory '{}' (it must be empty and not be the current directory)", path);
+        println!(
+            "Cannot remove directory '{}' (it must be empty and not be the current directory)",
+            path
+        );
         return 1;
     }
     0
@@ -165,7 +168,11 @@ pub fn cmd_ls(args: &[String]) -> i32 {
                     Color::LightCyan,
                     Color::Black,
                     "VFS: {}",
-                    if target_path.is_empty() { "." } else { target_path }
+                    if target_path.is_empty() {
+                        "."
+                    } else {
+                        target_path
+                    }
                 );
                 print_colored!(
                     Color::DarkGray,
@@ -253,7 +260,16 @@ pub fn cmd_ls(args: &[String]) -> i32 {
                 return 0;
             }
 
-            print_colored!(Color::LightCyan, Color::Black, "VFS: {}\n", if target_path.is_empty() { "." } else { target_path });
+            print_colored!(
+                Color::LightCyan,
+                Color::Black,
+                "VFS: {}\n",
+                if target_path.is_empty() {
+                    "."
+                } else {
+                    target_path
+                }
+            );
             if entries.is_empty() {
                 println!("  (empty)");
                 return 0;
@@ -281,7 +297,14 @@ pub fn cmd_ls(args: &[String]) -> i32 {
                 }
             }
             print_colored!(Color::LightRed, Color::Black, "Error: ");
-            println!("Path '{}' not found", if target_path.is_empty() { "." } else { target_path });
+            println!(
+                "Path '{}' not found",
+                if target_path.is_empty() {
+                    "."
+                } else {
+                    target_path
+                }
+            );
             1
         }
     }

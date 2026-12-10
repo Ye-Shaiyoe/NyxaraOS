@@ -1,6 +1,6 @@
+use super::ethernet::{EthernetFrame, MacAddress, BROADCAST_MAC, ETHERTYPE_ARP};
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
-use super::ethernet::{EthernetFrame, MacAddress, BROADCAST_MAC, ETHERTYPE_ARP};
 
 extern "C" {
     fn timer_get_uptime_ms() -> u32;

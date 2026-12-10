@@ -32,9 +32,7 @@ where
 }
 
 pub fn is_rich_enabled() -> bool {
-    framebuffer::is_active()
-        && !vga::is_capturing()
-        && with_canvas(|s| s.rich_enabled)
+    framebuffer::is_active() && !vga::is_capturing() && with_canvas(|s| s.rich_enabled)
 }
 
 pub fn set_rich_enabled(enabled: bool) {
@@ -78,7 +76,11 @@ fn draw_widget_border(w: &CanvasWidget, hovered: bool) {
         return;
     }
     let y = w.y as usize;
-    let border = if hovered { w.hover_border } else { w.border_color };
+    let border = if hovered {
+        w.hover_border
+    } else {
+        w.border_color
+    };
     framebuffer::fill_rect(w.x + 1, y, w.w - 2, 1, border);
     framebuffer::fill_rect(w.x + 1, y + w.h - 1, w.w - 2, 1, border);
     framebuffer::fill_rect(w.x, y + 1, 1, w.h - 2, border);
@@ -138,7 +140,11 @@ pub fn emit_chips(chips: &[ChipSpec]) {
     let mut row_py: Option<usize> = None;
 
     for chip in chips {
-        let badge_chars = if chip.badge.is_empty() { 0 } else { chip.badge.len() + 1 };
+        let badge_chars = if chip.badge.is_empty() {
+            0
+        } else {
+            chip.badge.len() + 1
+        };
         let meta_chars = chip.meta.as_ref().map_or(0, |m| m.len() + 2);
         let text_chars = badge_chars + chip.label.len() + meta_chars;
         let chip_w = (pad_x * 2 + text_chars * FONT_W).min(fb_w.saturating_sub(margin_x * 2));
@@ -257,7 +263,14 @@ pub fn draw_bar_chart(title: &str, entries: &[ChartEntry]) {
     let card_w = fb_w.saturating_sub(32).min(660);
     let card_h = 9 * FONT_H - 8;
 
-    framebuffer::draw_rounded_chip(card_x, card_y, card_w, card_h, palette::SURFACE0, palette::SURFACE1);
+    framebuffer::draw_rounded_chip(
+        card_x,
+        card_y,
+        card_w,
+        card_h,
+        palette::SURFACE0,
+        palette::SURFACE1,
+    );
     framebuffer::draw_text_transparent(title, card_x + 12, card_y + 6, palette::LAVENDER);
 
     let plot_x = card_x + 16;
@@ -299,7 +312,12 @@ pub fn draw_bar_chart(title: &str, entries: &[ChartEntry]) {
         let vx = bx + bar_w / 2;
         let v_off = vx.saturating_sub((val_str.len() * FONT_W) / 2);
         if by >= card_y + 20 {
-            framebuffer::draw_text_transparent(&val_str, v_off, by.saturating_sub(15), palette::TEXT);
+            framebuffer::draw_text_transparent(
+                &val_str,
+                v_off,
+                by.saturating_sub(15),
+                palette::TEXT,
+            );
         }
 
         let max_lbl = (slot_w / FONT_W).saturating_sub(1).max(1);
@@ -328,7 +346,14 @@ pub fn draw_sparkline_card(title: &str, samples: &[u32], line_color: u32) {
     let card_w = fb_w.saturating_sub(32).min(660);
     let card_h = 7 * FONT_H - 8;
 
-    framebuffer::draw_rounded_chip(card_x, card_y, card_w, card_h, palette::SURFACE0, palette::SURFACE1);
+    framebuffer::draw_rounded_chip(
+        card_x,
+        card_y,
+        card_w,
+        card_h,
+        palette::SURFACE0,
+        palette::SURFACE1,
+    );
     framebuffer::draw_text_transparent(title, card_x + 12, card_y + 6, palette::SKY);
 
     let plot_x = card_x + 16;
@@ -397,7 +422,14 @@ pub fn render_hex_view(path: &str, data: &[u8], offset: usize) {
     let card_w = framebuffer::width().saturating_sub(32).min(670);
     let card_h = total_card_rows * FONT_H - 4;
 
-    framebuffer::draw_rounded_chip(card_x, card_y, card_w, card_h, palette::SURFACE0, palette::SURFACE1);
+    framebuffer::draw_rounded_chip(
+        card_x,
+        card_y,
+        card_w,
+        card_h,
+        palette::SURFACE0,
+        palette::SURFACE1,
+    );
     let header = format!(
         "HEX {} | 0x{:04X}..0x{:04X} / {} bytes",
         path,
@@ -429,7 +461,11 @@ pub fn render_hex_view(path: &str, data: &[u8], offset: usize) {
             framebuffer::draw_text_transparent(&hex_s, hx, py, color);
             hx += 3 * FONT_W;
 
-            let ascii_ch = if *b >= 0x20 && *b <= 0x7E { *b as char } else { '.' };
+            let ascii_ch = if *b >= 0x20 && *b <= 0x7E {
+                *b as char
+            } else {
+                '.'
+            };
             let mut ch_buf = [0u8; 4];
             let ch_s = ascii_ch.encode_utf8(&mut ch_buf);
             framebuffer::draw_text_transparent(ch_s, ax, py, color);
@@ -491,7 +527,9 @@ pub fn draw_inline_image(title: &str, img: &PpmImage) {
         return;
     }
     let max_w = framebuffer::width().saturating_sub(64).min(360);
-    let max_h = ((framebuffer::rows().saturating_sub(6)) * FONT_H).min(220).max(32);
+    let max_h = ((framebuffer::rows().saturating_sub(6)) * FONT_H)
+        .min(220)
+        .max(32);
 
     let scale_w = img.width.min(max_w);
     let scale_h = ((img.height * scale_w) / img.width).clamp(1, max_h);
@@ -508,7 +546,14 @@ pub fn draw_inline_image(title: &str, img: &PpmImage) {
     let card_w = (draw_w + 24).max(title.len() * FONT_W + 24);
     let card_h = rows_needed * FONT_H - 4;
 
-    framebuffer::draw_rounded_chip(card_x, card_y, card_w, card_h, palette::SURFACE0, palette::SURFACE1);
+    framebuffer::draw_rounded_chip(
+        card_x,
+        card_y,
+        card_w,
+        card_h,
+        palette::SURFACE0,
+        palette::SURFACE1,
+    );
     framebuffer::draw_text_transparent(title, card_x + 12, card_y + 4, palette::TEAL);
 
     let img_x = card_x + 12;
@@ -539,7 +584,11 @@ fn generate_galaxy_emblem() -> PpmImage {
             let color = if dist2 < 49 {
                 palette::YELLOW
             } else if dist2 < 196 {
-                if (dx + dy) & 4 == 0 { palette::MAUVE } else { palette::LAVENDER }
+                if (dx + dy) & 4 == 0 {
+                    palette::MAUVE
+                } else {
+                    palette::LAVENDER
+                }
             } else if dist2 < 529 {
                 let ring = (dx * dx + (dy * 2) * (dy * 2)) / 2;
                 if ring < 420 && ring > 180 {
@@ -555,7 +604,11 @@ fn generate_galaxy_emblem() -> PpmImage {
             pixels.push(color);
         }
     }
-    PpmImage { width: w, height: h, pixels }
+    PpmImage {
+        width: w,
+        height: h,
+        pixels,
+    }
 }
 
 pub fn render_demo() {
@@ -593,7 +646,11 @@ pub fn render_demo() {
     );
     draw_gauge_bar(
         "Kernel Heap (Peak Marker)",
-        &format!("{} KB / {} KB", crate::heap::heap_used() / 1024, crate::heap::heap_capacity() / 1024),
+        &format!(
+            "{} KB / {} KB",
+            crate::heap::heap_used() / 1024,
+            crate::heap::heap_capacity() / 1024
+        ),
         crate::heap::heap_used(),
         crate::heap::heap_capacity(),
         Some(crate::heap::heap_peak()),
@@ -601,16 +658,37 @@ pub fn render_demo() {
     );
 
     let chart_entries = [
-        ChartEntry { label: String::from("PMM%"), value: ((pmm_used * 100) / pmm_total.max(1)) as u32 },
-        ChartEntry { label: String::from("Heap%"), value: ((crate::heap::heap_used() * 100) / crate::heap::heap_capacity().max(1)) as u32 },
-        ChartEntry { label: String::from("Pages"), value: crate::vmm::total_mapped_pages().min(9999) as u32 },
-        ChartEntry { label: String::from("Hits"), value: hitbox_count() as u32 },
-        ChartEntry { label: String::from("Files"), value: crate::vfs::list_files().len() as u32 },
+        ChartEntry {
+            label: String::from("PMM%"),
+            value: ((pmm_used * 100) / pmm_total.max(1)) as u32,
+        },
+        ChartEntry {
+            label: String::from("Heap%"),
+            value: ((crate::heap::heap_used() * 100) / crate::heap::heap_capacity().max(1)) as u32,
+        },
+        ChartEntry {
+            label: String::from("Pages"),
+            value: crate::vmm::total_mapped_pages().min(9999) as u32,
+        },
+        ChartEntry {
+            label: String::from("Hits"),
+            value: hitbox_count() as u32,
+        },
+        ChartEntry {
+            label: String::from("Files"),
+            value: crate::vfs::list_files().len() as u32,
+        },
     ];
     draw_bar_chart("Live Kernel Subsystem Telemetry", &chart_entries);
 
-    let wave_samples = [18, 34, 52, 68, 76, 72, 58, 40, 26, 22, 32, 48, 66, 82, 86, 74, 54, 36, 24, 30];
-    draw_sparkline_card("Inline Canvas Waveform Stream", &wave_samples, palette::TEAL);
+    let wave_samples = [
+        18, 34, 52, 68, 76, 72, 58, 40, 26, 22, 32, 48, 66, 82, 86, 74, 54, 36, 24, 30,
+    ];
+    draw_sparkline_card(
+        "Inline Canvas Waveform Stream",
+        &wave_samples,
+        palette::TEAL,
+    );
 
     let emblem = generate_galaxy_emblem();
     draw_inline_image("Inline Pixel Buffer (64x64 Nyxara Emblem)", &emblem);
@@ -679,7 +757,11 @@ fn render_palette_chips() {
         chips.push(ChipSpec {
             badge: format!("{:02}", idx),
             badge_bg: color,
-            badge_fg: if idx == 0 || idx == 1 || idx == 8 { palette::TEXT } else { palette::BASE },
+            badge_fg: if idx == 0 || idx == 1 || idx == 8 {
+                palette::TEXT
+            } else {
+                palette::BASE
+            },
             label: format!("C{}", idx),
             meta: None,
             bg: palette::SURFACE0,
@@ -699,7 +781,10 @@ pub fn cmd_hex(args: &[String]) -> i32 {
         println!("hex <file> [offset]");
         return 1;
     };
-    let offset = args.get(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+    let offset = args
+        .get(1)
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0);
     let Some(data) = crate::vfs::read_file(path) else {
         print_colored!(Color::LightRed, Color::Black, "Error: ");
         println!("File '{}' not found", path);
@@ -788,7 +873,11 @@ pub fn cmd_canvas(args: &[String]) -> i32 {
             }
         }
         "status" => {
-            print_colored!(Color::LightCyan, Color::Black, "Unified Rich-Canvas Terminal:\n");
+            print_colored!(
+                Color::LightCyan,
+                Color::Black,
+                "Unified Rich-Canvas Terminal:\n"
+            );
             if framebuffer::is_active() {
                 println!(
                     "  Display      : {}x{} @ 32bpp ({}x{} grid)",
@@ -802,7 +891,11 @@ pub fn cmd_canvas(args: &[String]) -> i32 {
             }
             println!(
                 "  Rich Widgets : {}",
-                if with_canvas(|s| s.rich_enabled) { "ENABLED" } else { "DISABLED" }
+                if with_canvas(|s| s.rich_enabled) {
+                    "ENABLED"
+                } else {
+                    "DISABLED"
+                }
             );
             println!("  Live Hitboxes: {}", hitbox_count());
             if is_rich_enabled() {
@@ -840,7 +933,9 @@ pub fn cmd_canvas(args: &[String]) -> i32 {
         }
         _ => {
             print_colored!(Color::LightRed, Color::Black, "Usage: ");
-            println!("canvas [status|demo|on|off|palette|chart <k:v...>|hex <file>|img <ppm>|clear]");
+            println!(
+                "canvas [status|demo|on|off|palette|chart <k:v...>|hex <file>|img <ppm>|clear]"
+            );
             1
         }
     }

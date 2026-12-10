@@ -248,7 +248,9 @@ impl ShellState {
                             for t in expanded {
                                 at_cmd_pos = matches!(
                                     t,
-                                    Token::Op(OpKind::Pipe | OpKind::Semi | OpKind::And | OpKind::Or)
+                                    Token::Op(
+                                        OpKind::Pipe | OpKind::Semi | OpKind::And | OpKind::Or
+                                    )
                                 );
                                 out.push(t);
                             }
@@ -450,7 +452,12 @@ impl ShellState {
         Ok(tokens)
     }
 
-    fn expand_var(&self, input: &str, dollar_idx: usize, out: &mut String) -> Result<usize, String> {
+    fn expand_var(
+        &self,
+        input: &str,
+        dollar_idx: usize,
+        out: &mut String,
+    ) -> Result<usize, String> {
         let bytes = input.as_bytes();
         let len = bytes.len();
         let pos = dollar_idx + 1;
@@ -521,9 +528,7 @@ fn is_var_continue(b: u8) -> bool {
 
 pub fn is_valid_var_name(name: &str) -> bool {
     let bytes = name.as_bytes();
-    !bytes.is_empty()
-        && is_var_start(bytes[0])
-        && bytes[1..].iter().all(|&b| is_var_continue(b))
+    !bytes.is_empty() && is_var_start(bytes[0]) && bytes[1..].iter().all(|&b| is_var_continue(b))
 }
 
 fn op_name(op: OpKind) -> &'static str {
@@ -669,4 +674,3 @@ fn parse_simple_command(tokens: &[Token]) -> Result<SimpleCommand, String> {
         stdout_redirect,
     })
 }
-

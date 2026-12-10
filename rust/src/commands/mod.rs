@@ -274,17 +274,44 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
         "uniq" => filters::cmd_uniq(argv),
         "tee" => filters::cmd_tee(argv),
 
-        "sysinfo" => { sys::cmd_sysinfo(); 0 }
-        "free" | "meminfo" => { sys::cmd_free(); 0 }
-        "uptime" => { sys::cmd_uptime(); 0 }
-        "vmm" => { sys::cmd_vmm(args); 0 }
-        "syscall" => { sys::cmd_syscall_test(); 0 }
-        "panic" => { sys::cmd_panic(args); 0 }
-        "reboot" => { sys::cmd_reboot(); 0 }
+        "sysinfo" => {
+            sys::cmd_sysinfo();
+            0
+        }
+        "free" | "meminfo" => {
+            sys::cmd_free();
+            0
+        }
+        "uptime" => {
+            sys::cmd_uptime();
+            0
+        }
+        "vmm" => {
+            sys::cmd_vmm(args);
+            0
+        }
+        "syscall" => {
+            sys::cmd_syscall_test();
+            0
+        }
+        "panic" => {
+            sys::cmd_panic(args);
+            0
+        }
+        "reboot" => {
+            sys::cmd_reboot();
+            0
+        }
         "run" => sys::cmd_run(args),
         "sleep" => sys::cmd_sleep(args),
-        "date" => { sys::cmd_date(); 0 }
-        "time" => { sys::cmd_time(); 0 }
+        "date" => {
+            sys::cmd_date();
+            0
+        }
+        "time" => {
+            sys::cmd_time();
+            0
+        }
 
         "pwd" => fs::cmd_pwd(),
         "cd" => fs::cmd_cd(argv),
@@ -299,31 +326,82 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
         "touch" => fs::cmd_touch(argv),
         "write" => fs::cmd_write(argv),
 
-        "ifconfig" | "netinfo" => { net::cmd_ifconfig(args); 0 }
-        "dhcp" => { net::cmd_dhcp(); 0 }
-        "dns" | "nslookup" => { net::cmd_dns(args); 0 }
-        "ping" => { net::cmd_ping(args); 0 }
-        "arp" => { net::cmd_arp(args); 0 }
-        "netstat" => { net::cmd_netstat(); 0 }
-        "curl" | "fetch" => { net::cmd_curl(args); 0 }
-        "httpd" => { net::cmd_httpd(args); 0 }
-        "nc" => { net::cmd_nc(args); 0 }
+        "ifconfig" | "netinfo" => {
+            net::cmd_ifconfig(args);
+            0
+        }
+        "dhcp" => {
+            net::cmd_dhcp();
+            0
+        }
+        "dns" | "nslookup" => {
+            net::cmd_dns(args);
+            0
+        }
+        "ping" => {
+            net::cmd_ping(args);
+            0
+        }
+        "arp" => {
+            net::cmd_arp(args);
+            0
+        }
+        "netstat" => {
+            net::cmd_netstat();
+            0
+        }
+        "curl" | "fetch" => {
+            net::cmd_curl(args);
+            0
+        }
+        "httpd" => {
+            net::cmd_httpd(args);
+            0
+        }
+        "nc" => {
+            net::cmd_nc(args);
+            0
+        }
 
-        "help" => { utils::cmd_help(); 0 }
-        "clear" => { utils::cmd_clear(); 0 }
-        "about" | "version" => { utils::cmd_about(); 0 }
+        "help" => {
+            utils::cmd_help();
+            0
+        }
+        "clear" => {
+            utils::cmd_clear();
+            0
+        }
+        "about" | "version" => {
+            utils::cmd_about();
+            0
+        }
         "echo" => utils::cmd_echo(argv),
         "color" => utils::cmd_color(args),
         "calc" => utils::cmd_calc(args),
-        "lalaufetch" => { utils::cmd_lalaufetch(); 0 }
-        "mway" => { utils::cmd_mway(args); 0 }
-        "mouse" => { utils::cmd_mouse(args); 0 }
-        "paint" => { utils::cmd_paint(); 0 }
+        "lalaufetch" => {
+            utils::cmd_lalaufetch();
+            0
+        }
+        "mway" => {
+            utils::cmd_mway(args);
+            0
+        }
+        "mouse" => {
+            utils::cmd_mouse(args);
+            0
+        }
+        "paint" => {
+            utils::cmd_paint();
+            0
+        }
         "canvas" => crate::canvas::cmd_canvas(argv),
         "hex" => crate::canvas::cmd_hex(argv),
 
         "ps" => cmd_ps(),
-        "yield" => { crate::process::yield_now(); 0 }
+        "yield" => {
+            crate::process::yield_now();
+            0
+        }
 
         "uname" => {
             if argv.iter().any(|a| a == "-a") {
@@ -392,7 +470,14 @@ fn cmd_ps() -> i32 {
         };
         let py = row * font_h + 1;
         let card_w = crate::framebuffer::width().saturating_sub(32).min(640);
-        crate::framebuffer::draw_rounded_chip(16, py, card_w, font_h - 2, palette_bg, palette_border);
+        crate::framebuffer::draw_rounded_chip(
+            16,
+            py,
+            card_w,
+            font_h - 2,
+            palette_bg,
+            palette_border,
+        );
 
         let state_color = match task.state {
             "running" => crate::framebuffer::palette::GREEN,
@@ -402,7 +487,12 @@ fn cmd_ps() -> i32 {
             _ => crate::framebuffer::palette::OVERLAY,
         };
         let pid_str = alloc::format!("PID {:<3}", task.pid);
-        crate::framebuffer::draw_text_transparent(&pid_str, 24, py, crate::framebuffer::palette::MAUVE);
+        crate::framebuffer::draw_text_transparent(
+            &pid_str,
+            24,
+            py,
+            crate::framebuffer::palette::MAUVE,
+        );
 
         let state_str = alloc::format!("{:<7}", task.state);
         crate::framebuffer::draw_text_transparent(&state_str, 24 + 8 * font_w, py, state_color);
@@ -416,8 +506,18 @@ fn cmd_ps() -> i32 {
         let bar_x = 24 + 34 * font_w;
         let bar_max = card_w.saturating_sub(bar_x - 16 + 11 * font_w);
         if bar_max >= 24 {
-            let fill = ((task.ticks as usize) * bar_max / max_ticks).max(if task.ticks > 0 { 3 } else { 0 });
-            crate::framebuffer::fill_rect(bar_x, py + 4, bar_max, 6, crate::framebuffer::palette::BASE);
+            let fill = ((task.ticks as usize) * bar_max / max_ticks).max(if task.ticks > 0 {
+                3
+            } else {
+                0
+            });
+            crate::framebuffer::fill_rect(
+                bar_x,
+                py + 4,
+                bar_max,
+                6,
+                crate::framebuffer::palette::BASE,
+            );
             if fill > 0 {
                 crate::framebuffer::fill_rect(bar_x, py + 4, fill, 6, state_color);
             }

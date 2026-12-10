@@ -1,6 +1,6 @@
-use alloc::vec::Vec;
-use alloc::string::String;
 use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 
 extern "C" {
@@ -182,10 +182,9 @@ fn reassemble(pkt: Ipv4Packet, offset: usize, more_frags: bool) -> Option<Ipv4Pa
     table.retain(|e| now.wrapping_sub(e.updated_ms) < FRAG_TIMEOUT_MS);
 
     let end = offset + pkt.payload.len();
-    let idx = match table
-        .iter()
-        .position(|e| e.id == pkt.id && e.proto == pkt.proto && e.src == pkt.src && e.dst == pkt.dst)
-    {
+    let idx = match table.iter().position(|e| {
+        e.id == pkt.id && e.proto == pkt.proto && e.src == pkt.src && e.dst == pkt.dst
+    }) {
         Some(i) => i,
         None => {
             table.push(FragEntry {

@@ -1,5 +1,5 @@
-use crate::vga::Color;
 use crate::vfs::InodeType;
+use crate::vga::Color;
 use crate::{print, print_colored, println};
 use alloc::format;
 use alloc::string::String;
@@ -34,7 +34,10 @@ fn read_source_bytes(file: Option<&str>, usage: &str) -> Result<Vec<u8>, i32> {
 
 fn split_lines(data: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(data);
-    let mut lines: Vec<String> = text.split('\n').map(|s| String::from(s.trim_end_matches('\r'))).collect();
+    let mut lines: Vec<String> = text
+        .split('\n')
+        .map(|s| String::from(s.trim_end_matches('\r')))
+        .collect();
     if text.ends_with('\n') && lines.last().is_some_and(|l| l.is_empty()) {
         lines.pop();
     }
@@ -96,8 +99,11 @@ fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
     if n.len() > h.len() {
         return false;
     }
-    h.windows(n.len())
-        .any(|w| w.iter().zip(n.iter()).all(|(a, b)| a.eq_ignore_ascii_case(b)))
+    h.windows(n.len()).any(|w| {
+        w.iter()
+            .zip(n.iter())
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+    })
 }
 
 /// Filter lines matching a pattern from files or piped stdin.
@@ -145,7 +151,8 @@ pub fn cmd_grep(args: &[String]) -> i32 {
     };
 
     for src in sources {
-        let Ok(data) = read_source_bytes(src, "grep [-i] [-n] [-v] [-c] <pattern> [file...]") else {
+        let Ok(data) = read_source_bytes(src, "grep [-i] [-n] [-v] [-c] <pattern> [file...]")
+        else {
             return 2;
         };
         let lines = split_lines(&data);
@@ -184,7 +191,11 @@ pub fn cmd_grep(args: &[String]) -> i32 {
         }
     }
 
-    if total_matches > 0 { 0 } else { 1 }
+    if total_matches > 0 {
+        0
+    } else {
+        1
+    }
 }
 
 /// Print the first N lines of a file or piped stdin.
@@ -470,8 +481,7 @@ pub fn cmd_test(args: &[String], bracket_mode: bool) -> i32 {
             "-e" => crate::vfs::stat(val).is_some(),
             "-f" => crate::vfs::stat(val).is_some_and(|(_, k, _)| k == InodeType::File),
             "-d" => crate::vfs::stat(val).is_some_and(|(_, k, _)| k == InodeType::Directory),
-            "-s" => crate::vfs::stat(val)
-                .is_some_and(|(_, k, sz)| k == InodeType::File && sz > 0),
+            "-s" => crate::vfs::stat(val).is_some_and(|(_, k, sz)| k == InodeType::File && sz > 0),
             "-z" => val.is_empty(),
             "-n" => !val.is_empty(),
             _ => return 2,
@@ -499,6 +509,9 @@ pub fn cmd_test(args: &[String], bracket_mode: bool) -> i32 {
     };
 
     let final_ok = if negated { !matched } else { matched };
-    if final_ok { 0 } else { 1 }
+    if final_ok {
+        0
+    } else {
+        1
+    }
 }
-

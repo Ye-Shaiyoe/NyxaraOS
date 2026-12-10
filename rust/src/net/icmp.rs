@@ -1,6 +1,6 @@
+use super::ipv4::{self, Ipv4Address, Ipv4Packet, PROTO_ICMP};
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
-use super::ipv4::{self, Ipv4Address, Ipv4Packet, PROTO_ICMP};
 
 extern "C" {
     fn timer_get_uptime_ms() -> u32;

@@ -1,6 +1,6 @@
 use crate::vga::{self, Color};
-use crate::{print, println, print_colored, logln};
-use crate::{mouse, framebuffer};
+use crate::{framebuffer, mouse};
+use crate::{logln, print, print_colored, println};
 use alloc::format;
 use alloc::string::String;
 
@@ -79,7 +79,11 @@ pub fn cmd_help() {
 
 pub fn cmd_clear() {
     vga::clear_screen();
-    print_colored!(Color::LightGreen, Color::Black, "Nyxara OS - Unix-like Hybrid C & Rust Operating System\n\n");
+    print_colored!(
+        Color::LightGreen,
+        Color::Black,
+        "Nyxara OS - Unix-like Hybrid C & Rust Operating System\n\n"
+    );
 }
 
 pub fn cmd_about() {
@@ -116,7 +120,9 @@ pub fn cmd_color(args: &str) -> i32 {
     print_colored!(Color::LightRed, Color::Black, "Usage: ");
     println!("color <fg:0-15> <bg:0-15>");
     println!("Colors: 0:Black, 1:Blue, 2:Green, 3:Cyan, 4:Red, 5:Magenta, 6:Brown, 7:LGray,");
-    println!("        8:DGray, 9:LBlue, 10:LGreen, 11:LCyan, 12:LRed, 13:LMagenta, 14:Yellow, 15:White");
+    println!(
+        "        8:DGray, 9:LBlue, 10:LGreen, 11:LCyan, 12:LRed, 13:LMagenta, 14:Yellow, 15:White"
+    );
     1
 }
 
@@ -187,20 +193,20 @@ pub fn cmd_lalaufetch() {
     ];
 
     let grad_stops: &[(u32, u32)] = &[
-        (palette::BLUE,    palette::SKY),
-        (palette::SKY,     palette::TEAL),
-        (palette::TEAL,    palette::MAUVE),
-        (palette::MAUVE,   palette::LAVENDER),
-        (palette::LAVENDER,palette::BLUE),
-        (palette::BLUE,    palette::SKY),
-        (palette::SKY,     palette::TEAL),
-        (palette::TEAL,    palette::MAUVE),
-        (palette::MAUVE,   palette::LAVENDER),
-        (palette::LAVENDER,palette::BLUE),
-        (palette::BLUE,    palette::SKY),
-        (palette::SKY,     palette::TEAL),
-        (palette::TEAL,    palette::MAUVE),
-        (palette::MAUVE,   palette::LAVENDER),
+        (palette::BLUE, palette::SKY),
+        (palette::SKY, palette::TEAL),
+        (palette::TEAL, palette::MAUVE),
+        (palette::MAUVE, palette::LAVENDER),
+        (palette::LAVENDER, palette::BLUE),
+        (palette::BLUE, palette::SKY),
+        (palette::SKY, palette::TEAL),
+        (palette::TEAL, palette::MAUVE),
+        (palette::MAUVE, palette::LAVENDER),
+        (palette::LAVENDER, palette::BLUE),
+        (palette::BLUE, palette::SKY),
+        (palette::SKY, palette::TEAL),
+        (palette::TEAL, palette::MAUVE),
+        (palette::MAUVE, palette::LAVENDER),
     ];
 
     let uptime_sec = unsafe { timer_get_uptime_seconds() };
@@ -225,12 +231,23 @@ pub fn cmd_lalaufetch() {
     } else {
         used_bytes * 100 / total_bytes
     };
-    let mem_str = format!("{} MiB / {} MiB ({}% used)", used_mib, total_mib, used_percent);
+    let mem_str = format!(
+        "{} MiB / {} MiB ({}% used)",
+        used_mib, total_mib, used_percent
+    );
 
     let display_mode = if framebuffer::is_active() {
-        format!("{}x{} 32bpp framebuffer", framebuffer::width(), framebuffer::height())
+        format!(
+            "{}x{} 32bpp framebuffer",
+            framebuffer::width(),
+            framebuffer::height()
+        )
     } else {
-        format!("VGA text ({}x{})", vga::get_dimensions().0, vga::get_dimensions().1)
+        format!(
+            "VGA text ({}x{})",
+            vga::get_dimensions().0,
+            vga::get_dimensions().1
+        )
     };
 
     let paging_str = if crate::vmm::is_paging_enabled() {
@@ -297,19 +314,38 @@ pub fn cmd_lalaufetch() {
                     crate::print!("----------------------------------------");
                     framebuffer::set_color(palette::TEXT, palette::BASE);
                 } else {
-                    print_colored!(Color::DarkGray, Color::Black, "----------------------------------------");
+                    print_colored!(
+                        Color::DarkGray,
+                        Color::Black,
+                        "----------------------------------------"
+                    );
                 }
             }
             2 => print_info("OS", palette::TEXT, Color::White, "Nyxara OS 2.0.0-hybrid"),
             3 => print_info("Host", palette::TEXT, Color::White, &cpu_vendor),
-            4 => print_info("Kernel", palette::GREEN, Color::LightGreen, "NyxaraOS 2.0.0-hybrid"),
-            5 => print_info("Architecture", palette::GREEN, Color::LightGreen, "i686 (32-bit)"),
+            4 => print_info(
+                "Kernel",
+                palette::GREEN,
+                Color::LightGreen,
+                "NyxaraOS 2.0.0-hybrid",
+            ),
+            5 => print_info(
+                "Architecture",
+                palette::GREEN,
+                Color::LightGreen,
+                "i686 (32-bit)",
+            ),
             6 => print_info("Uptime", palette::GREEN, Color::LightGreen, &uptime_str),
             7 => print_info("Memory", palette::SKY, Color::LightCyan, &mem_str),
             8 => print_info("Display", palette::TEAL, Color::LightCyan, &display_mode),
             9 => print_info("Shell", palette::TEAL, Color::LightCyan, "NyxaraSH"),
             10 => print_info("CPU", palette::SAPPHIRE, Color::LightBlue, &cpu_brand),
-            11 => print_info("Kernel core", palette::SAPPHIRE, Color::LightBlue, "Rust + C hybrid"),
+            11 => print_info(
+                "Kernel core",
+                palette::SAPPHIRE,
+                Color::LightBlue,
+                "Rust + C hybrid",
+            ),
             12 => print_info("Paging", palette::YELLOW, Color::Yellow, paging_str),
             14 => {
                 if framebuffer::is_active() {
@@ -317,7 +353,11 @@ pub fn cmd_lalaufetch() {
                     crate::print!("========================================");
                     framebuffer::set_color(palette::TEXT, palette::BASE);
                 } else {
-                    print_colored!(Color::DarkGray, Color::Black, "========================================");
+                    print_colored!(
+                        Color::DarkGray,
+                        Color::Black,
+                        "========================================"
+                    );
                 }
             }
             15 => {
@@ -345,10 +385,16 @@ pub fn cmd_lalaufetch() {
             17 => {
                 if framebuffer::is_active() {
                     framebuffer::set_color(palette::OVERLAY, palette::BASE);
-                    crate::print!("lalaufetch v1.1.0  --  galaxy explorer edition  [TrueColor LFB]");
+                    crate::print!(
+                        "lalaufetch v1.1.0  --  galaxy explorer edition  [TrueColor LFB]"
+                    );
                     framebuffer::set_color(palette::TEXT, palette::BASE);
                 } else {
-                    print_colored!(Color::DarkGray, Color::Black, "lalaufetch v1.1.0  --  galaxy explorer edition");
+                    print_colored!(
+                        Color::DarkGray,
+                        Color::Black,
+                        "lalaufetch v1.1.0  --  galaxy explorer edition"
+                    );
                 }
             }
             _ => {}
@@ -392,8 +438,10 @@ pub fn cmd_mouse(args: &str) {
                 if cur_ev != last_ev {
                     last_ev = cur_ev;
                     let st = mouse::get_state();
-                    println!("Mouse: ({}, {}) | L:{} R:{} M:{} | Events: {}",
-                        st.x, st.y, st.left as u8, st.right as u8, st.middle as u8, cur_ev);
+                    println!(
+                        "Mouse: ({}, {}) | L:{} R:{} M:{} | Events: {}",
+                        st.x, st.y, st.left as u8, st.right as u8, st.middle as u8, cur_ev
+                    );
                 }
             }
             return;
@@ -426,16 +474,25 @@ pub fn cmd_mouse(args: &str) {
 
     let st = mouse::get_state();
     let events = mouse::get_event_count();
-    print_colored!(Color::LightCyan, Color::Black, "PS/2 Mouse Hardware Status:\n");
+    print_colored!(
+        Color::LightCyan,
+        Color::Black,
+        "PS/2 Mouse Hardware Status:\n"
+    );
     println!("  Position (X, Y) : ({}, {})", st.x, st.y);
-    println!("  Buttons         : Left=[{}] Right=[{}] Middle=[{}]",
+    println!(
+        "  Buttons         : Left=[{}] Right=[{}] Middle=[{}]",
         if st.left { "PRESSED" } else { "RELEASED" },
         if st.right { "PRESSED" } else { "RELEASED" },
         if st.middle { "PRESSED" } else { "RELEASED" }
     );
     println!("  Total IRQ Events: {}", events);
     if framebuffer::is_active() {
-        println!("  Display Bounds  : 0..{} x 0..{}", framebuffer::width(), framebuffer::height());
+        println!(
+            "  Display Bounds  : 0..{} x 0..{}",
+            framebuffer::width(),
+            framebuffer::height()
+        );
     } else {
         println!("  Display Bounds  : Text console (80x25)");
     }
@@ -475,7 +532,8 @@ pub fn cmd_paint() {
     framebuffer::fill_rect(0, 0, fb_w, CANVAS_TOP - 2, 0x1E1E2E);
     framebuffer::fill_rect(0, CANVAS_TOP - 2, fb_w, 2, framebuffer::palette::SURFACE1);
 
-    let title = "Nyxara Paint | L-Click: Draw | R-Click: Color | C: Clear | 1-7: Palette | ESC: Exit";
+    let title =
+        "Nyxara Paint | L-Click: Draw | R-Click: Color | C: Clear | 1-7: Palette | ESC: Exit";
     for (i, b) in title.bytes().enumerate() {
         if i + 2 < framebuffer::cols() {
             framebuffer::putchar_at(b, framebuffer::palette::TEXT, 0x1E1E2E, i + 1, 0);
@@ -490,7 +548,13 @@ pub fn cmd_paint() {
             let bh: usize = 14;
 
             let border_c = if i == active_idx { 0xFFFFFF } else { 0x585B70 };
-            framebuffer::fill_rect(bx.saturating_sub(1), by.saturating_sub(1), bw + 2, bh + 2, border_c);
+            framebuffer::fill_rect(
+                bx.saturating_sub(1),
+                by.saturating_sub(1),
+                bw + 2,
+                bh + 2,
+                border_c,
+            );
             framebuffer::fill_rect(bx, by, bw, bh, palette_colors[i]);
             let digit = b'1' + (i as u8);
             framebuffer::putchar_at(digit, 0xCDD6F4, 0x1E1E2E, (bx + bw + 2) / 8, 1);
@@ -508,7 +572,13 @@ pub fn cmd_paint() {
                 break;
             } else if key == b'c' as u16 || key == b'C' as u16 {
                 framebuffer::hide_mouse_cursor();
-                framebuffer::fill_rect(0, CANVAS_TOP, fb_w, fb_h - CANVAS_TOP, framebuffer::palette::BASE);
+                framebuffer::fill_rect(
+                    0,
+                    CANVAS_TOP,
+                    fb_w,
+                    fb_h - CANVAS_TOP,
+                    framebuffer::palette::BASE,
+                );
             } else if key >= b'1' as u16 && key <= b'7' as u16 {
                 current_color_idx = (key - b'1' as u16) as usize;
                 draw_palette(current_color_idx);

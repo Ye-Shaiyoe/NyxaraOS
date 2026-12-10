@@ -1,5 +1,5 @@
 use crate::vga::Color;
-use crate::{print, println, print_colored, logln};
+use crate::{logln, print, print_colored, println};
 use alloc::format;
 use alloc::string::String;
 
@@ -15,24 +15,26 @@ extern "C" {
 pub struct RtcTime {
     pub second: u8,
     pub minute: u8,
-    pub hour:   u8,
-    pub day:    u8,
-    pub month:  u8,
-    pub _pad:   u8,
-    pub year:   u16,
+    pub hour: u8,
+    pub day: u8,
+    pub month: u8,
+    pub _pad: u8,
+    pub year: u16,
 }
 
 pub fn read_rtc() -> RtcTime {
     let mut t = RtcTime {
         second: 0,
         minute: 0,
-        hour:   0,
-        day:    0,
-        month:  0,
-        _pad:   0,
-        year:   0,
+        hour: 0,
+        day: 0,
+        month: 0,
+        _pad: 0,
+        year: 0,
     };
-    unsafe { rtc_get_datetime(&mut t as *mut RtcTime); }
+    unsafe {
+        rtc_get_datetime(&mut t as *mut RtcTime);
+    }
     t
 }
 
@@ -79,7 +81,10 @@ pub fn run_elf_binary(name: &str, verbose: bool) -> i32 {
     match crate::process::spawn_elf(&image, name) {
         Ok(pid) => {
             if verbose {
-                println!("Started '{}' ({}, pid {}), waiting for exit...", name, path, pid);
+                println!(
+                    "Started '{}' ({}, pid {}), waiting for exit...",
+                    name, path, pid
+                );
             }
             let code = crate::process::wait_kernel(pid);
             if verbose && code >= 0 {
@@ -119,7 +124,11 @@ pub fn cmd_sleep(args: &str) -> i32 {
 }
 
 pub fn cmd_syscall_test() {
-    print_colored!(Color::LightCyan, Color::Black, "Testing Unix System Call (int 0x80)...\n");
+    print_colored!(
+        Color::LightCyan,
+        Color::Black,
+        "Testing Unix System Call (int 0x80)...\n"
+    );
 
     let msg = "Hello from Unix sys_write via int 0x80!\n";
     let ret: i32;
@@ -158,7 +167,13 @@ pub fn cmd_free() {
         let pct_pmm = if total > 0 { (used * 100) / total } else { 0 };
         crate::canvas::draw_gauge_bar(
             "Physical Memory (PMM)",
-            &format!("{} KB / {} KB ({}% | {} MB free)", used, total, pct_pmm, free / 1024),
+            &format!(
+                "{} KB / {} KB ({}% | {} MB free)",
+                used,
+                total,
+                pct_pmm,
+                free / 1024
+            ),
             used,
             total,
             None,
@@ -170,7 +185,12 @@ pub fn cmd_free() {
         let h_peak = crate::heap::heap_peak();
         crate::canvas::draw_gauge_bar(
             "Kernel Heap Allocator",
-            &format!("{} KB / {} KB (peak {} KB)", h_used / 1024, h_cap / 1024, h_peak / 1024),
+            &format!(
+                "{} KB / {} KB (peak {} KB)",
+                h_used / 1024,
+                h_cap / 1024,
+                h_peak / 1024
+            ),
             h_used,
             h_cap,
             Some(h_peak),
@@ -193,12 +213,26 @@ pub fn cmd_free() {
 
     print_colored!(Color::LightCyan, Color::Black, "Virtual Memory (VMM):\n");
     let paging_active = crate::vmm::is_paging_enabled();
-    println!("  Paging       : {}", if paging_active { "Active (32-bit Protected Mode, CR0.PG=1, CR0.WP=1)" } else { "Inactive" });
+    println!(
+        "  Paging       : {}",
+        if paging_active {
+            "Active (32-bit Protected Mode, CR0.PG=1, CR0.WP=1)"
+        } else {
+            "Inactive"
+        }
+    );
     if paging_active {
         let cr3 = unsafe { crate::vmm::read_cr3() };
         println!("  CR3 (PD)     : 0x{:08X}", cr3);
-        println!("  Mapped Pages : {} pages ({} KB)", crate::vmm::total_mapped_pages(), crate::vmm::total_mapped_pages() * 4);
-        println!("  Demand Faults: {} auto-handled", crate::vmm::demand_page_fault_count());
+        println!(
+            "  Mapped Pages : {} pages ({} KB)",
+            crate::vmm::total_mapped_pages(),
+            crate::vmm::total_mapped_pages() * 4
+        );
+        println!(
+            "  Demand Faults: {} auto-handled",
+            crate::vmm::demand_page_fault_count()
+        );
     }
     if crate::canvas::is_rich_enabled() {
         let chips = [crate::canvas::ChipSpec {
@@ -298,19 +332,38 @@ pub fn cmd_vmm(args: &str) {
 
     match subcmd {
         "info" | "status" => {
-            print_colored!(Color::LightCyan, Color::Black, "Virtual Memory Manager (VMM) Status:\n");
+            print_colored!(
+                Color::LightCyan,
+                Color::Black,
+                "Virtual Memory Manager (VMM) Status:\n"
+            );
             let active = crate::vmm::is_paging_enabled();
-            println!("  x86 Paging      : {}", if active { "ENABLED (32-bit Protected Mode)" } else { "DISABLED" });
+            println!(
+                "  x86 Paging      : {}",
+                if active {
+                    "ENABLED (32-bit Protected Mode)"
+                } else {
+                    "DISABLED"
+                }
+            );
             if active {
                 let cr3 = unsafe { crate::vmm::read_cr3() };
                 println!("  Page Dir (CR3)  : 0x{:08X}", cr3);
                 println!("  Identity Map    : 0x00000000 - 0x03FFFFFF (64 MB)");
-                println!("  Total Mapped    : {} pages ({} KB)",
+                println!(
+                    "  Total Mapped    : {} pages ({} KB)",
                     crate::vmm::total_mapped_pages(),
                     crate::vmm::total_mapped_pages() * 4
                 );
-                println!("  Demand Range    : 0x{:08X} - 0x{:08X} (16 MB)", crate::vmm::DEMAND_PAGING_START, crate::vmm::DEMAND_PAGING_END);
-                println!("  Demand Faults   : {} auto-allocated via ISR 14", crate::vmm::demand_page_fault_count());
+                println!(
+                    "  Demand Range    : 0x{:08X} - 0x{:08X} (16 MB)",
+                    crate::vmm::DEMAND_PAGING_START,
+                    crate::vmm::DEMAND_PAGING_END
+                );
+                println!(
+                    "  Demand Faults   : {} auto-allocated via ISR 14",
+                    crate::vmm::demand_page_fault_count()
+                );
                 println!("  Protection      : Supervisor Write-Protect (CR0.WP=1)");
             }
         }
@@ -335,7 +388,10 @@ pub fn cmd_vmm(args: &str) {
                 let read = core::ptr::read_volatile(test_addr);
                 if read == val && crate::vmm::get_phys_addr(0xC0002000).is_some() {
                     print_colored!(Color::LightGreen, Color::Black, "PASSED");
-                    println!(" (auto-allocated frame: 0x{:08X})", crate::vmm::get_phys_addr(0xC0002000).unwrap());
+                    println!(
+                        " (auto-allocated frame: 0x{:08X})",
+                        crate::vmm::get_phys_addr(0xC0002000).unwrap()
+                    );
                 } else {
                     print_colored!(Color::LightRed, Color::Black, "FAILED\n");
                 }
@@ -377,18 +433,16 @@ pub fn cmd_vmm(args: &str) {
             let virt = usize::from_str_radix(parts[1].trim_start_matches("0x"), 16);
             let phys = usize::from_str_radix(parts[2].trim_start_matches("0x"), 16);
             match (virt, phys) {
-                (Ok(v), Ok(p)) => {
-                    match crate::vmm::map_page(v, p, crate::vmm::PAGE_WRITABLE) {
-                        Ok(_) => {
-                            print_colored!(Color::LightGreen, Color::Black, "[OK] ");
-                            println!("Mapped virt 0x{:08X} -> phys 0x{:08X}", v, p);
-                        }
-                        Err(e) => {
-                            print_colored!(Color::LightRed, Color::Black, "Error: ");
-                            println!("{}", e);
-                        }
+                (Ok(v), Ok(p)) => match crate::vmm::map_page(v, p, crate::vmm::PAGE_WRITABLE) {
+                    Ok(_) => {
+                        print_colored!(Color::LightGreen, Color::Black, "[OK] ");
+                        println!("Mapped virt 0x{:08X} -> phys 0x{:08X}", v, p);
                     }
-                }
+                    Err(e) => {
+                        print_colored!(Color::LightRed, Color::Black, "Error: ");
+                        println!("{}", e);
+                    }
+                },
                 _ => {
                     print_colored!(Color::LightRed, Color::Black, "Error: ");
                     println!("Invalid hexadecimal address.");

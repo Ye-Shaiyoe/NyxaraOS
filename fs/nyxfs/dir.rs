@@ -69,9 +69,8 @@ impl DirOps {
             }
             for i in 0..ENTRIES_PER_SECTOR {
                 let offset = i * ENTRY_SIZE;
-                let entry: DirEntry = unsafe {
-                    core::ptr::read(buf[offset..].as_ptr() as *const DirEntry)
-                };
+                let entry: DirEntry =
+                    unsafe { core::ptr::read(buf[offset..].as_ptr() as *const DirEntry) };
                 entries.push(entry);
             }
         }
@@ -124,7 +123,13 @@ impl DirOps {
         None
     }
 
-    pub fn create_entry(&self, name: &str, entry_type: u8, start_block: u16, size: u32) -> Option<usize> {
+    pub fn create_entry(
+        &self,
+        name: &str,
+        entry_type: u8,
+        start_block: u16,
+        size: u32,
+    ) -> Option<usize> {
         let slot = self.find_free_slot()?;
         let mut entry = DirEntry::empty();
         entry.set_name(name);
@@ -151,11 +156,7 @@ impl DirOps {
             if entry.is_free() {
                 continue;
             }
-            result.push((
-                String::from(entry.get_name()),
-                entry.entry_type,
-                entry.size,
-            ));
+            result.push((String::from(entry.get_name()), entry.entry_type, entry.size));
         }
         result
     }

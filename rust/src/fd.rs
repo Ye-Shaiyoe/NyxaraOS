@@ -39,7 +39,9 @@ pub struct FdTable {
 impl FdTable {
     pub const fn new() -> Self {
         const NONE: Option<FileDesc> = None;
-        Self { fds: [NONE; MAX_FDS] }
+        Self {
+            fds: [NONE; MAX_FDS],
+        }
     }
 
     pub fn open(&mut self, path: &str, flags: u32) -> Result<i32, i32> {
