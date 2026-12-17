@@ -12,3 +12,7 @@ pkgs.mkShellNoCC {
     gdb
   ];
 }
+
+#setelah itu jalankan 
+#rustup default stable
+#rustup target add i686-unknown-linux-gnu
