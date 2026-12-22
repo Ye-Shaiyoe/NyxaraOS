@@ -32,7 +32,11 @@ bochsout.txt
 *~
 .DS_Store
 Thumbs.db
-CLAUDE.md
+GEMINI.md
+**/GEMINI.md
+AGENTS.md
+**/AGENTS.md
+.agents/
 .zcodeignore
 # Scratch / Temp Files
 scratch/
