@@ -48,7 +48,6 @@ C_FLAGS := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
 RUST_TARGET := i686-unknown-linux-gnu
 RUST_FLAGS  := --target $(RUST_TARGET) --crate-type staticlib -C panic=abort \
                -C relocation-model=static -C opt-level=2 \
-               -C target-feature=-sse,-sse2,-sse4.1,-sse4.2,-avx \
                -C llvm-args=-stackrealign
 ```
 - `--crate-type staticlib`: Generates a standard `.a` archive containing all symbols.
@@ -125,20 +124,24 @@ $(OS_IMAGE): $(BOOT_BIN) $(KERNEL_BIN)
 
 | Target | Command | Description |
 |---|---|---|
-| **Build OS** | `make` or `make all` | Compiles and links the complete `nyxara.img` |
-| **Run GUI** | `make run` | Starts QEMU with standard VGA window and RTL8139 NIC |
+| **Build OS** | `make` or `make all` | Compiles and links `nyxara.img` and creates `nyxara_disk.img` (if missing) |
+| **Generate Initrd** | `make generate-initrd` | Builds `build/forktest.elf` and runs `python3 tools/generate_initrd.py` |
+| **Run GUI** | `make run` | Rebuilds `nyxara.img` and starts QEMU with standard VGA window and RTL8139 NIC |
 | **Run Serial** | `make run-serial` | Starts QEMU with COM1 output redirected to terminal stdio |
 | **Run Curses** | `make run-curses` | Starts QEMU directly inside terminal curses mode |
 | **Debug Mode** | `make debug` | Starts QEMU suspended (`-s -S`) waiting for GDB on port 1234 |
-| **Clean** | `make clean` | Removes `build/`, `nyxara.img`, and intermediate binaries |
+| **Clean** | `make clean` | Removes `build/`, `nyxara.img`, and intermediate binaries (keeps `nyxara_disk.img`) |
+| **Clean Disk** | `make clean-disk` | Removes the persistent `nyxara_disk.img` virtual hard disk |
 
 ## Test Targets
 
-The Makefile currently exposes two host-run Rust test targets:
+The Makefile exposes four host-run Rust test targets:
 
 | Target | Test file | Coverage |
 |---|---|---|
 | `make test-line-editor` | `tests/line_editor_test.rs` | Line editor behavior |
 | `make test-vfs` | `tests/vfs_test.rs` | In-memory VFS behavior |
+| `make test-shell` | `tests/shell_test.rs` | Shell parsing, expansion, pipelines, and redirection |
+| `make test-canvas` | `tests/canvas_test.rs` | Rich-Canvas layout, rendering, and hit-testing |
 
 There is no aggregate `make test` target. The kernel also runs a VMM self-test during boot; QEMU smoke-test expectations are documented in [Testing Nyxara](testing.md).

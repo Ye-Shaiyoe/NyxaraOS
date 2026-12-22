@@ -37,6 +37,14 @@ sudo dnf install -y nasm gcc glibc-devel.i686 binutils qemu-system-x86 make rust
 rustup target add i686-unknown-linux-gnu
 ```
 
+### NixOS / Nix
+```bash
+nix-shell
+rustup default stable
+rustup target add i686-unknown-linux-gnu
+```
+See [NixOS Development Environment & Toolchain Config](nixos.md) for the full list of packages in `shell.nix`, plus `rust-toolchain.toml` and `rustfmt.toml`.
+
 ---
 
 ## Verifying the Rust 32-bit Target

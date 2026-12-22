@@ -25,6 +25,7 @@ C-based driver ecosystem interfacing directly with x86 motherboard logic and per
 - [Input Drivers](hal/input.md) - PS/2 Keyboard scancode processor and PS/2 Mouse streaming packet decoder.
 - [Video Drivers](hal/video.md) - VGA 80x25 text console buffer and VBE linear framebuffer (LFB) mode.
 - [PCI Bus & Network Interface](hal/pci-network.md) - PCI configuration space scanner and Realtek RTL8139 Fast Ethernet driver.
+- [ATA PIO Storage & Disk Wrapper](hal/storage-ata.md) - Primary IDE LBA28 PIO driver (`hal/ata.c`) and Rust block wrapper (`rust/src/disk.rs`).
 
 ### 4. [Kernel Subsystems](kernel/overview.md)
 Core operating system logic implemented in safe, idiomatic Rust with explicit FFI bridges.
@@ -34,8 +35,10 @@ Core operating system logic implemented in safe, idiomatic Rust with explicit FF
 - [Virtual Memory Manager (VMM)](kernel/vmm.md) - Two-level x86 paging, identity mapping, demand paging, and ISR 14 page fault handling.
 - [Kernel Heap Allocator](kernel/heap.md) - Global allocator implementation enabling dynamic allocations (`alloc::vec`, `alloc::string`).
 - [Unix-like System Calls](kernel/syscalls.md) - Software interrupt `int 0x80`, ABI register conventions, file/pipe descriptors, and process syscalls.
+- [File Descriptor Table](kernel/file-descriptors.md) - Per-task `FdTable`, open flags, descriptor limits, and error codes (`rust/src/fd.rs`).
 - [Processes, Scheduler & Ring 3](kernel/processes.md) - Round-robin scheduler, per-task kernel stacks and TSS updates, Ring 3 transitions, and the task life cycle.
 - [Userland: ELF, fork & execve](kernel/userland.md) - ELF32 loader, per-process address spaces, initrd `/bin` programs, and the `fork`/`execve`/`exit`/`waitpid` life cycle.
+- [Initial Ramdisk (`initrd`)](kernel/initrd.md) - Build-time generator (`tools/generate_initrd.py`) and boot-time `/bin` registration (`rust/src/initrd.rs`).
 - [Virtual File System (VFS)](kernel/vfs.md) - Inode abstraction, RamFS/NyxFS integration, and device nodes (`/dev/tty`).
 - [ACPI Subsystem & Hardware Topology](kernel/acpi.md) - RSDP/RSDT discovery, MADT APIC topology, CPU counting, and ACPI reboot/poweroff.
 
@@ -50,6 +53,7 @@ Interactive command console, Unified Rich-Canvas Terminal, text editor, and grap
 - [Interactive Shell](user-interface/shell.md) - Line editor, persistent history, pipelines/redirections, variables/aliases, and command dispatcher.
 - [Unified Rich-Canvas Terminal](user-interface/rich-canvas.md) - Inline TrueColor widgets, clickable file/action chips, gauges, charts, hex inspector, PPM image viewer, and live shell mouse interactivity.
 - [Shell Commands Reference](user-interface/commands-reference.md) - Comprehensive command-line reference for all built-in commands.
+- [Command Reference (Bahasa Indonesia)](command/README.md) - Panduan command bawaan shell NyxaraOS dalam Bahasa Indonesia.
 - [Text Editor (`mway`)](user-interface/editor-mway.md) - Full-screen text editor with keybindings, scrolling, and VFS file persistence.
 - [Graphics & Canvas (`paint`)](user-interface/graphics-paint.md) - Framebuffer engine, mouse-safe cursor compositor, 8x16 font rendering, and interactive painting app.
 
@@ -57,6 +61,7 @@ Interactive command console, Unified Rich-Canvas Terminal, text editor, and grap
 Engineering workflow, compilation targets, debugging setups, and development standards.
 - [Build System & Linker](development/build-system.md) - Multi-language Makefile targets, binary compilation pipeline, and `linker.ld` script.
 - [Prerequisites & Toolchain](development/prerequisites.md) - Cross-compilation tools (NASM, GCC, Rust target `i686-unknown-linux-gnu`, QEMU).
+- [NixOS & Toolchain Config](development/nixos.md) - `shell.nix` development shell, `rust-toolchain.toml`, and `rustfmt.toml`.
 - [Debugging Guide](development/debugging.md) - GDB remote targets, serial monitor capture, and diagnosing kernel panics.
 - [Testing Guide](development/testing.md) - Host unit tests (`line-editor`, `vfs`, `shell`, `canvas`), kernel self-tests, and QEMU smoke tests.
 - [Standards & Roadmap](development/roadmap-standards.md) - Code quality rules, directory responsibilities, and future milestones.
