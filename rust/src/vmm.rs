@@ -155,7 +155,7 @@ pub fn init() {
         let ident_tables = &mut *(IDENT_TABLES_PHYS as *mut [PageTable; NUM_IDENTITY_TABLES]);
         let lfb_table = &mut *(LFB_TABLE_PHYS as *mut PageTable);
 
-        // 1. Identity map the first 64 MB of physical memory
+        // 1. Identity map the first 64 MB of physical memory (supervisor-only: no PAGE_USER)
         for t in 0..NUM_IDENTITY_TABLES {
             let base_phys = t * ENTRIES_PER_TABLE * PAGE_SIZE;
             for i in 0..ENTRIES_PER_TABLE {
@@ -168,7 +168,10 @@ pub fn init() {
             pd.entries[t] = (table_phys as u32) | PAGE_PRESENT | PAGE_WRITABLE;
         }
 
-        TOTAL_MAPPED_PAGES = NUM_IDENTITY_TABLES * ENTRIES_PER_TABLE;
+        // Guard the null page (0x00000000..0x00001000) so null dereferences fault cleanly
+        ident_tables[0].entries[0] = 0;
+
+        TOTAL_MAPPED_PAGES = NUM_IDENTITY_TABLES * ENTRIES_PER_TABLE - 1;
 
         // Map the VBE LFB (4MB slot at physical fb_addr).
         let lfb_phys = if fb_is_active() != 0 {
@@ -336,6 +339,69 @@ pub fn get_phys_addr_in(pd_phys: usize, virt_addr: usize) -> Option<usize> {
         let frame = (pte & PAGE_FRAME_MASK) as usize;
         Some(frame + offset)
     }
+}
+
+/// Translate a Ring 3 user virtual address to physical address in the given page directory.
+/// Enforces `USER_SPACE_START..USER_SPACE_END`, `PAGE_PRESENT`, `PAGE_USER`, and optionally `PAGE_WRITABLE`.
+pub fn translate_user_byte_in(pd_phys: usize, virt_addr: usize, writable: bool) -> Option<usize> {
+    if virt_addr < USER_SPACE_START || virt_addr >= USER_SPACE_END {
+        return None;
+    }
+    unsafe {
+        let pd_idx = (virt_addr >> 22) & 0x3FF;
+        let pt_idx = (virt_addr >> 12) & 0x3FF;
+        let offset = virt_addr & (PAGE_SIZE - 1);
+
+        let pd = directory_at(pd_phys);
+        let pde = pd.entries[pd_idx];
+        if (pde & PAGE_PRESENT) == 0 || (pde & PAGE_USER) == 0 {
+            return None;
+        }
+
+        let pt_phys = (pde & PAGE_FRAME_MASK) as usize;
+        let pt = &*(pt_phys as *const PageTable);
+
+        let pte = pt.entries[pt_idx];
+        if (pte & PAGE_PRESENT) == 0 || (pte & PAGE_USER) == 0 {
+            return None;
+        }
+        if writable && (pte & PAGE_WRITABLE) == 0 {
+            return None;
+        }
+
+        let frame = (pte & PAGE_FRAME_MASK) as usize;
+        Some(frame + offset)
+    }
+}
+
+/// Translate a Ring 3 user virtual address in the currently active page directory.
+pub fn translate_user_byte(virt_addr: usize, writable: bool) -> Option<usize> {
+    translate_user_byte_in(active_directory(), virt_addr, writable)
+}
+
+/// Validate that every page covered by `[ptr, ptr + len)` is mapped to user space
+/// with `PAGE_USER` (and `PAGE_WRITABLE` when `writable` is true).
+pub fn validate_user_buffer(ptr: usize, len: usize, writable: bool) -> bool {
+    if len == 0 {
+        return true;
+    }
+    let Some(end) = ptr.checked_add(len) else {
+        return false;
+    };
+    if ptr < USER_SPACE_START || end > USER_SPACE_END {
+        return false;
+    }
+    let mut addr = ptr & !(PAGE_SIZE - 1);
+    while addr < end {
+        if translate_user_byte(addr, writable).is_none() {
+            return false;
+        }
+        match addr.checked_add(PAGE_SIZE) {
+            Some(next) => addr = next,
+            None => return false,
+        }
+    }
+    true
 }
 
 pub fn is_paging_enabled() -> bool {
@@ -521,6 +587,8 @@ extern "C" fn page_fault_handler(regs: &mut Registers) {
         "   - Condition : {}",
         if present {
             "Page-Level Protection Violation"
+        } else if fault_addr < PAGE_SIZE {
+            "Null Pointer Dereference (Unmapped Null Guard Page)"
         } else {
             "Page Not Present (Unmapped/Null)"
         }
@@ -664,6 +732,19 @@ pub fn test_vmm() -> bool {
         crate::logln!("[VMM Test] Could not allocate frame for step 3");
         return false;
     }
+
+    // Test 4: Null guard page & user pointer validation
+    if get_phys_addr(0x00000000).is_some() {
+        crate::logln!("[VMM Test] Null page 0x00000000 was unexpectedly mapped");
+        return false;
+    }
+    if translate_user_byte(0x00200000, false).is_some()
+        || validate_user_buffer(0x00200000, 16, false)
+    {
+        crate::logln!("[VMM Test] User pointer validation failed to reject kernel address");
+        return false;
+    }
+    crate::logln!("[VMM Test] Step 4: Null guard page & user pointer validation verified.");
 
     crate::logln!("[VMM Test] All VMM tests PASSED!");
     true
