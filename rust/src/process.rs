@@ -3,12 +3,14 @@ use crate::syscall::Registers;
 use crate::vmm::PAGE_SIZE;
 
 const MAX_TASKS: usize = 8;
-const STACK_SIZE: usize = 4096;
+const STACK_PAGES: usize = 4;
+const STACK_SIZE: usize = STACK_PAGES * PAGE_SIZE; // 16 KB contiguous kernel stack per task
 const QUANTUM_TICKS: u32 = 5;
 const USER_CODE_ADDR: usize = 0x04000000;
 const USER_STACK_ADDR: usize = 0x04001000;
 const USER_STACK_TOP: usize = 0x08000000;
 const USER_STACK_PAGES: usize = 2;
+const USER_STACK_GUARD: usize = USER_STACK_TOP - (USER_STACK_PAGES + 1) * PAGE_SIZE;
 const KERNEL_STACK_TOP: u32 = 0x00140000;
 const USER_CODE_SELECTOR: u32 = 0x1B;
 const USER_DATA_SELECTOR: u32 = 0x23;
@@ -68,14 +70,40 @@ impl Task {
 static mut TASKS: [Task; MAX_TASKS] = [Task::empty(); MAX_TASKS];
 static mut TASK_STACKS: [usize; MAX_TASKS] = [0; MAX_TASKS];
 
-fn get_stack_top(slot: usize) -> usize {
+#[inline]
+fn with_irq_disabled<F, R>(f: F) -> R
+where
+    F: FnOnce() -> R,
+{
+    let flags: u32;
     unsafe {
+        core::arch::asm!(
+            "pushfd",
+            "pop {0}",
+            "cli",
+            out(reg) flags,
+            options(nomem, preserves_flags)
+        );
+    }
+    let result = f();
+    if (flags & (1 << 9)) != 0 {
+        unsafe {
+            core::arch::asm!("sti", options(nomem, nostack));
+        }
+    }
+    result
+}
+
+fn get_stack_top(slot: usize) -> usize {
+    with_irq_disabled(|| unsafe {
         if TASK_STACKS[slot] == 0 {
-            let frame = crate::pmm::alloc_frame().expect("No physical frame for task stack");
-            TASK_STACKS[slot] = frame;
+            let base = crate::pmm::alloc_frames(STACK_PAGES)
+                .expect("No contiguous physical frames for task kernel stack");
+            core::ptr::write_bytes(base as *mut u8, 0, STACK_SIZE);
+            TASK_STACKS[slot] = base;
         }
         TASK_STACKS[slot] + STACK_SIZE
-    }
+    })
 }
 static mut CURRENT: usize = 0;
 static mut NEXT_PID: u32 = 1;
@@ -115,18 +143,18 @@ fn pd_of(page_dir: u32) -> usize {
 }
 
 fn free_slot() -> Option<usize> {
-    unsafe {
+    with_irq_disabled(|| unsafe {
         for i in 0..MAX_TASKS {
             if TASKS[i].state == TaskState::Empty {
                 return Some(i);
             }
         }
-    }
-    None
+        None
+    })
 }
 
 pub fn init() {
-    unsafe {
+    with_irq_disabled(|| unsafe {
         TASKS[0] = Task {
             pid: NEXT_PID,
             state: TaskState::Running,
@@ -135,11 +163,12 @@ pub fn init() {
         };
         NEXT_PID += 1;
         INITIALIZED = true;
-    }
+    });
 
     crate::logln!(
-        "[Scheduler] Round-robin scheduler initialized ({} tasks).",
-        task_count()
+        "[Scheduler] Round-robin scheduler initialized ({} tasks, {} KB kernel stack/task).",
+        task_count(),
+        STACK_SIZE / 1024
     );
 }
 
@@ -166,8 +195,8 @@ fn register_task(
     frame: *mut Registers,
     name: &[u8; 16],
 ) -> u32 {
-    let pid = unsafe { NEXT_PID };
-    unsafe {
+    with_irq_disabled(|| unsafe {
+        let pid = NEXT_PID;
         NEXT_PID += 1;
         TASKS[slot] = Task {
             pid,
@@ -179,8 +208,8 @@ fn register_task(
             name: *name,
             ..Task::empty()
         };
-    }
-    pid
+        pid
+    })
 }
 
 /// Start a new Ring 3 task from an ELF32 image in its own address space.
@@ -331,6 +360,9 @@ fn prepare_address_space(pd: usize, image: &[u8]) -> Result<usize, i32> {
             return Err(ENOMEM);
         }
     }
+    // Ensure the guard page directly below the user stack remains unmapped.
+    let _ = USER_STACK_GUARD;
+    debug_assert!(crate::vmm::get_phys_addr_in(pd, USER_STACK_GUARD).is_none());
     Ok(entry)
 }
 
@@ -586,7 +618,7 @@ fn write_user_i32(page_dir: u32, ptr: *mut i32, value: i32) {
     let pd = pd_of(page_dir);
     let bytes = value.to_le_bytes();
     for (k, &byte) in bytes.iter().enumerate() {
-        let Some(phys) = crate::vmm::get_phys_addr_in(pd, ptr as usize + k) else {
+        let Some(phys) = crate::vmm::translate_user_byte_in(pd, ptr as usize + k, true) else {
             return;
         };
         unsafe {
@@ -706,19 +738,19 @@ pub fn sleep(ticks: u32) {
 }
 
 pub fn tick_count() -> u64 {
-    unsafe { TICKS }
+    with_irq_disabled(|| unsafe { TICKS })
 }
 
 fn task_count() -> usize {
-    unsafe {
+    with_irq_disabled(|| unsafe {
         (0..MAX_TASKS)
             .filter(|i| TASKS[*i].state != TaskState::Empty)
             .count()
-    }
+    })
 }
 
 pub fn current_pid() -> u32 {
-    unsafe { TASKS[CURRENT].pid }
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].pid })
 }
 
 #[derive(Clone)]
@@ -731,29 +763,31 @@ pub struct TaskSnapshot {
 }
 
 pub fn task_snapshots() -> alloc::vec::Vec<TaskSnapshot> {
-    let mut list = alloc::vec::Vec::new();
-    unsafe {
-        for task in TASKS.iter() {
-            if task.state == TaskState::Empty {
-                continue;
+    with_irq_disabled(|| {
+        let mut list = alloc::vec::Vec::new();
+        unsafe {
+            for task in TASKS.iter() {
+                if task.state == TaskState::Empty {
+                    continue;
+                }
+                let state = match task.state {
+                    TaskState::Ready => "ready",
+                    TaskState::Running => "running",
+                    TaskState::Blocked => "sleep",
+                    TaskState::Zombie => "zombie",
+                    TaskState::Empty => "-",
+                };
+                list.push(TaskSnapshot {
+                    pid: task.pid,
+                    parent_pid: task.parent_pid,
+                    state,
+                    ticks: task.ticks,
+                    name: alloc::string::String::from(task_name(&task.name)),
+                });
             }
-            let state = match task.state {
-                TaskState::Ready => "ready",
-                TaskState::Running => "running",
-                TaskState::Blocked => "sleep",
-                TaskState::Zombie => "zombie",
-                TaskState::Empty => "-",
-            };
-            list.push(TaskSnapshot {
-                pid: task.pid,
-                parent_pid: task.parent_pid,
-                state,
-                ticks: task.ticks,
-                name: alloc::string::String::from(task_name(&task.name)),
-            });
         }
-    }
-    list
+        list
+    })
 }
 
 pub fn print_tasks() {
@@ -787,21 +821,21 @@ extern "C" fn demo_worker() -> ! {
 }
 
 pub fn current_open(path: &str, flags: u32) -> Result<i32, i32> {
-    unsafe { TASKS[CURRENT].fds.open(path, flags) }
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.open(path, flags) })
 }
 
 pub fn current_close(fd: i32) -> Result<(), i32> {
-    unsafe { TASKS[CURRENT].fds.close(fd) }
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.close(fd) })
 }
 
 pub fn current_fd_get(fd: i32) -> Option<crate::fd::FileDesc> {
-    unsafe { TASKS[CURRENT].fds.get(fd).copied() }
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.get(fd).copied() })
 }
 
 pub fn current_fd_advance(fd: i32, count: usize) {
-    unsafe {
+    with_irq_disabled(|| unsafe {
         if let Some(desc) = TASKS[CURRENT].fds.get_mut(fd) {
             desc.offset += count;
         }
-    }
+    });
 }
