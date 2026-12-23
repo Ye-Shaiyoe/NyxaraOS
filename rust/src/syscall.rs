@@ -52,15 +52,16 @@ extern "C" fn syscall_dispatcher(regs: &mut Registers) {
     let arg2 = regs.ecx;
     let arg3 = regs.edx;
 
+    let is_user = (regs.cs & 3) == 3;
     let res = match sys_num {
         SYS_EXIT => sys_exit(arg1 as i32, regs),
         SYS_FORK => crate::process::fork_current(regs),
         SYS_WAITPID => crate::process::wait_current(regs, arg1 as i32, arg2 as *mut i32),
-        SYS_EXECVE => sys_execve(regs, arg1 as *const u8),
-        SYS_OPEN => sys_open(arg1 as *const u8, arg2),
+        SYS_EXECVE => sys_execve(regs, arg1 as *const u8, is_user),
+        SYS_OPEN => sys_open(arg1 as *const u8, arg2, is_user),
         SYS_CLOSE => sys_close(arg1 as i32),
-        SYS_READ => sys_read(arg1 as i32, arg2 as *mut u8, arg3 as usize),
-        SYS_WRITE => sys_write(arg1 as i32, arg2 as *const u8, arg3 as usize),
+        SYS_READ => sys_read(arg1 as i32, arg2 as *mut u8, arg3 as usize, is_user),
+        SYS_WRITE => sys_write(arg1 as i32, arg2 as *const u8, arg3 as usize, is_user),
         SYS_GETPID => sys_getpid(),
         _ => -38, // -ENOSYS
     };
@@ -76,8 +77,16 @@ fn sys_exit(code: i32, regs: &Registers) -> i32 {
     crate::process::exit_current(code)
 }
 
-fn sys_execve(regs: &mut Registers, path: *const u8) -> i32 {
-    let Some(path_str) = read_user_cstr(path) else {
+fn translate_ptr(virt_addr: usize, writable: bool, is_user: bool) -> Option<usize> {
+    if is_user {
+        crate::vmm::translate_user_byte(virt_addr, writable)
+    } else {
+        crate::vmm::get_phys_addr(virt_addr)
+    }
+}
+
+fn sys_execve(regs: &mut Registers, path: *const u8, is_user: bool) -> i32 {
+    let Some(path_str) = read_user_cstr(path, is_user) else {
         return EFAULT;
     };
     crate::logln!("[Syscall] execve('{}') requested.", path_str);
@@ -87,13 +96,14 @@ fn sys_execve(regs: &mut Registers, path: *const u8) -> i32 {
     crate::process::exec_current(regs, &image, &path_str)
 }
 
-fn read_user_cstr(ptr: *const u8) -> Option<String> {
+fn read_user_cstr(ptr: *const u8, is_user: bool) -> Option<String> {
     if ptr.is_null() {
         return None;
     }
     let mut buf = [0u8; 128];
     for i in 0..buf.len() {
-        let phys = crate::vmm::get_phys_addr(ptr as usize + i)?;
+        let addr = (ptr as usize).checked_add(i)?;
+        let phys = translate_ptr(addr, false, is_user)?;
         let byte = unsafe { (phys as *const u8).read_volatile() };
         if byte == 0 {
             return String::from_utf8(buf[..i].to_vec()).ok();
@@ -103,8 +113,8 @@ fn read_user_cstr(ptr: *const u8) -> Option<String> {
     None
 }
 
-fn sys_open(path: *const u8, flags: u32) -> i32 {
-    let Some(path_str) = read_user_cstr(path) else {
+fn sys_open(path: *const u8, flags: u32, is_user: bool) -> i32 {
+    let Some(path_str) = read_user_cstr(path, is_user) else {
         return EFAULT;
     };
     if (flags & crate::fd::O_CREAT) != 0 && crate::vfs::read_file(&path_str).is_none() {
@@ -133,9 +143,12 @@ fn sys_close(fd: i32) -> i32 {
     }
 }
 
-fn sys_read(fd: i32, buf: *mut u8, count: usize) -> i32 {
+fn sys_read(fd: i32, buf: *mut u8, count: usize, is_user: bool) -> i32 {
     if buf.is_null() || count == 0 {
         return 0;
+    }
+    if is_user && !crate::vmm::validate_user_buffer(buf as usize, count, true) {
+        return EFAULT;
     }
     if fd == 0 {
         if crate::commands::has_pipe_stdin() {
@@ -143,7 +156,7 @@ fn sys_read(fd: i32, buf: *mut u8, count: usize) -> i32 {
             let limit = count.min(kbuf.len());
             let n = crate::commands::read_pipe_stdin(&mut kbuf[..limit]);
             for i in 0..n {
-                if let Some(phys) = crate::vmm::get_phys_addr(buf as usize + i) {
+                if let Some(phys) = translate_ptr(buf as usize + i, true, is_user) {
                     unsafe { (phys as *mut u8).write_volatile(kbuf[i]) };
                 } else {
                     return if i > 0 { i as i32 } else { EFAULT };
@@ -157,7 +170,7 @@ fn sys_read(fd: i32, buf: *mut u8, count: usize) -> i32 {
                 let ch = unsafe { keyboard_getchar() };
                 let byte = (ch & 0xFF) as u8;
                 if byte != 0 {
-                    if let Some(phys) = crate::vmm::get_phys_addr(buf as usize + read_bytes) {
+                    if let Some(phys) = translate_ptr(buf as usize + read_bytes, true, is_user) {
                         unsafe { (phys as *mut u8).write_volatile(byte) };
                         read_bytes += 1;
                         if byte == b'\n' {
@@ -190,7 +203,7 @@ fn sys_read(fd: i32, buf: *mut u8, count: usize) -> i32 {
     match crate::vfs::read_file_offset(path, desc.offset, &mut kbuf[..to_read]) {
         Ok(n) => {
             for i in 0..n {
-                if let Some(phys) = crate::vmm::get_phys_addr(buf as usize + i) {
+                if let Some(phys) = translate_ptr(buf as usize + i, true, is_user) {
                     unsafe { (phys as *mut u8).write_volatile(kbuf[i]) };
                 } else {
                     return if i > 0 { i as i32 } else { EFAULT };
@@ -203,15 +216,18 @@ fn sys_read(fd: i32, buf: *mut u8, count: usize) -> i32 {
     }
 }
 
-fn sys_write(fd: i32, buf: *const u8, count: usize) -> i32 {
+fn sys_write(fd: i32, buf: *const u8, count: usize, is_user: bool) -> i32 {
     if buf.is_null() || count == 0 {
         return 0;
+    }
+    if is_user && !crate::vmm::validate_user_buffer(buf as usize, count, false) {
+        return EFAULT;
     }
 
     if fd == 1 || fd == 2 {
         let mut bytes = alloc::vec::Vec::with_capacity(count);
         for i in 0..count {
-            if let Some(phys) = crate::vmm::get_phys_addr(buf as usize + i) {
+            if let Some(phys) = translate_ptr(buf as usize + i, false, is_user) {
                 bytes.push(unsafe { (phys as *const u8).read_volatile() });
             } else {
                 break;
@@ -235,7 +251,7 @@ fn sys_write(fd: i32, buf: *const u8, count: usize) -> i32 {
     };
     let mut bytes = alloc::vec::Vec::with_capacity(count);
     for i in 0..count {
-        if let Some(phys) = crate::vmm::get_phys_addr(buf as usize + i) {
+        if let Some(phys) = translate_ptr(buf as usize + i, false, is_user) {
             bytes.push(unsafe { (phys as *const u8).read_volatile() });
         } else {
             break;
