@@ -65,7 +65,9 @@ RUST_SRCS := $(shell find $(RUST_DIR)/src fs -name '*.rs')
 # Default Target
 all: $(OS_IMAGE) $(DISK_IMG)
 
-.PHONY: test-line-editor test-vfs test-shell test-canvas
+.PHONY: test test-line-editor test-vfs test-shell test-canvas
+
+test: test-line-editor test-vfs test-shell test-canvas
 
 test-line-editor: | $(BUILD_DIR)
 	$(RUSTC) --edition 2021 --test tests/line_editor_test.rs -o $(BUILD_DIR)/line_editor_tests
@@ -185,18 +187,15 @@ QEMU_NET    := -netdev user,id=net0 -device rtl8139,netdev=net0
 QEMU_VGA    := -vga std
 
 # Run in QEMU (GUI)
-run: clean $(DISK_IMG)
-	$(MAKE) $(OS_IMAGE)
+run: $(OS_IMAGE) $(DISK_IMG)
 	qemu-system-i386 $(QEMU_DRIVES) $(QEMU_VGA) $(QEMU_NET)
 
 # Run in QEMU with Serial output directed to terminal stdio
-run-serial: clean $(DISK_IMG)
-	$(MAKE) $(OS_IMAGE)
+run-serial: $(OS_IMAGE) $(DISK_IMG)
 	qemu-system-i386 $(QEMU_DRIVES) $(QEMU_VGA) -serial stdio $(QEMU_NET)
 
 # Run in QEMU with Curses text console mode
-run-curses: clean $(DISK_IMG)
-	$(MAKE) $(OS_IMAGE)
+run-curses: $(OS_IMAGE) $(DISK_IMG)
 	qemu-system-i386 $(QEMU_DRIVES) -curses $(QEMU_NET)
 
 # Run in QEMU with GDB Debug Server (waiting on port 1234)
