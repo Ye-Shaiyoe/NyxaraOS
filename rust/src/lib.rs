@@ -14,6 +14,7 @@ pub mod fd;
 pub mod font;
 pub mod framebuffer;
 pub mod heap;
+pub mod identity;
 pub mod initrd;
 pub mod line_editor;
 pub mod mouse;
@@ -86,7 +87,8 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     // Heap must start ABOVE all reserved low memory regions:
     // - VMM Page Tables: 0x100000..0x120000
     // - Kernel Stack:    0x130000..0x140000
-    // Safe heap base: 0x200000 (2 MB mark)
+    // Kernel ELF itself starts at 0x200000 (linker.ld), so heap_start resolves
+    // to the first 4 KB-aligned address immediately after kernel_end.
     let heap_base: usize = 0x200000;
     let heap_start = heap_base.max((k_end + 4095) & !4095);
     let heap_size = 6 * 1024 * 1024; // 6 MB heap
@@ -143,7 +145,11 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     print_colored!(
         Color::Yellow,
         Color::Black,
-        " Nyxara Operating System - Unix-like Hybrid Architecture\n"
+        " {} {} \"{}\" - {}\n",
+        identity::OS_NAME,
+        identity::OS_RELEASE,
+        identity::OS_CODENAME,
+        identity::OS_TAGLINE
     );
     println!(" -------------------------------------------------------------");
     print_colored!(
@@ -154,25 +160,54 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     print_colored!(
         Color::LightGray,
         Color::Black,
-        " * Kernel Core & Shell     : Rust (no_std, alloc)\n"
+        " * Kernel Core & Shell     : Rust (no_std, alloc, 16 KB stacks)\n"
     );
     print_colored!(
         Color::LightGray,
         Color::Black,
-        " * Target Architecture     : x86 (32-bit Protected Mode)\n"
+        " * Ecosystem               : NyxFS + {} + NyxC (/bin)\n",
+        identity::OS_SHELL
     );
     println!(" -------------------------------------------------------------\n");
 
     print_colored!(Color::LightGreen, Color::Black, "[OK] ");
-    println!("Physical memory and kernel heap initialized.");
+    println!("Physical memory (PMM) and kernel heap initialized.");
     print_colored!(Color::LightGreen, Color::Black, "[OK] ");
-    println!("Virtual Memory Manager (x86 Paging & Page Fault) enabled.");
+    println!("VMM paging, null guard page, and user-pointer validation active.");
     print_colored!(Color::LightGreen, Color::Black, "[OK] ");
-    println!("Unix System Calls (int 0x80) and VFS initialized.");
+    println!("Unix syscalls (int 0x80), NyxFS/VFS, and Ring 3 scheduler ready.");
     print_colored!(Color::LightGreen, Color::Black, "[OK] ");
-    println!("Hardware components & RTL8139 network initialized.");
-    print_colored!(Color::LightCyan, Color::Black, "[INFO] ");
-    println!("Type 'help' for available commands or 'about' for details.\n");
+    println!("Hardware drivers & RTL8139 network stack initialized.\n");
+
+    if canvas::is_rich_enabled() {
+        let quick = |badge: &str, badge_bg: u32, label: &str, cmd: &str| canvas::ChipSpec {
+            badge: alloc::string::String::from(badge),
+            badge_bg,
+            badge_fg: framebuffer::palette::BASE,
+            label: alloc::string::String::from(label),
+            meta: None,
+            bg: framebuffer::palette::SURFACE0,
+            border: framebuffer::palette::SURFACE1,
+            hover_border: badge_bg,
+            text_fg: framebuffer::palette::TEXT,
+            left_action: canvas_core::WidgetAction::RunCommand(alloc::string::String::from(cmd)),
+            right_action: None,
+        };
+        let chips = [
+            quick("INFO", framebuffer::palette::MAUVE, "lalaufetch", "lalaufetch"),
+            quick("SYS", framebuffer::palette::SKY, "sysinfo", "sysinfo"),
+            quick("MEM", framebuffer::palette::GREEN, "free", "free"),
+            quick("PROC", framebuffer::palette::YELLOW, "ps", "ps"),
+            quick("UI", framebuffer::palette::PINK, "canvas", "canvas demo"),
+            quick("APP", framebuffer::palette::PEACH, "paint", "paint"),
+            quick("?", framebuffer::palette::LAVENDER, "help", "help"),
+        ];
+        canvas::emit_chips(&chips);
+        println!();
+    } else {
+        print_colored!(Color::LightCyan, Color::Black, "[INFO] ");
+        println!("Try: 'lalaufetch', 'sysinfo', 'free', 'ps', or 'help'.\n");
+    }
 
     logln!("[Nyxara Kernel] Rust core initialized.");
     crate::serial::log_mem(pmm::total_memory() / 1024, pmm::free_memory() / 1024);
