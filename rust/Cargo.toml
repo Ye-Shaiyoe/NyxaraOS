@@ -1,6 +1,6 @@
 [package]
 name = "nyxara_rust"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2021"
 authors = ["Akrom", "Ye-Shaiyoe"]
 description = "Nyxara OS Rust Kernel Core and Shell Subsystem"
