@@ -405,9 +405,9 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
 
         "uname" => {
             if argv.iter().any(|a| a == "-a") {
-                println!("NyxaraOS 2.0.0-hybrid #1 SMP i686 GNU/Linux-compat Nyxara");
+                println!("{}", crate::identity::OS_UNAME_ALL);
             } else {
-                println!("NyxaraOS");
+                println!("{}", crate::identity::OS_NAME);
             }
             0
         }
