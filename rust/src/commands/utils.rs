@@ -80,17 +80,54 @@ pub fn cmd_help() {
 pub fn cmd_clear() {
     vga::clear_screen();
     print_colored!(
-        Color::LightGreen,
+        Color::LightCyan,
         Color::Black,
-        "Nyxara OS - Unix-like Hybrid C & Rust Operating System\n\n"
+        "{} {} \"{}\" — {}\n\n",
+        crate::identity::OS_NAME,
+        crate::identity::OS_RELEASE,
+        crate::identity::OS_CODENAME,
+        crate::identity::OS_TAGLINE
     );
 }
 
 pub fn cmd_about() {
-    println!("Architecture : x86 (32-bit Protected Mode)");
-    println!("Kernel Core  : Rust (no_std, alloc, physical memory & heap)");
-    println!("HAL Drivers  : C / Assembly (GDT, IDT, PIC, PIT, PS/2, UART)");
-    println!("Target Model : Unix-like OS with POSIX roadmap");
+    print_colored!(
+        Color::LightCyan,
+        Color::Black,
+        "{} {} \"{}\"\n",
+        crate::identity::OS_NAME,
+        crate::identity::OS_RELEASE,
+        crate::identity::OS_CODENAME
+    );
+    println!("Tagline      : {}", crate::identity::OS_TAGLINE);
+    println!("Architecture : x86 (32-bit Protected Mode, {})", crate::identity::OS_ARCH);
+    println!("Kernel Core  : Rust (no_std, alloc, 16 KB stacks/task)");
+    println!("HAL Drivers  : C / Assembly (GDT, IDT, PIC, PIT, PS/2, ATA, RTL8139)");
+    println!("Ecosystem    : NyxFS + {} + NyxC (/bin)", crate::identity::OS_SHELL);
+    println!("Security     : Null guard page, Ring 3 user-pointer validation");
+
+    if crate::canvas::is_rich_enabled() {
+        let quick = |badge: &str, bg: u32, label: &str, cmd: &str| crate::canvas::ChipSpec {
+            badge: String::from(badge),
+            badge_bg: bg,
+            badge_fg: framebuffer::palette::BASE,
+            label: String::from(label),
+            meta: None,
+            bg: framebuffer::palette::SURFACE0,
+            border: framebuffer::palette::SURFACE1,
+            hover_border: bg,
+            text_fg: framebuffer::palette::TEXT,
+            left_action: crate::canvas_core::WidgetAction::RunCommand(String::from(cmd)),
+            right_action: None,
+        };
+        let chips = [
+            quick("FETCH", framebuffer::palette::MAUVE, "lalaufetch", "lalaufetch"),
+            quick("SYS", framebuffer::palette::SKY, "sysinfo", "sysinfo"),
+            quick("UI", framebuffer::palette::PINK, "canvas demo", "canvas demo"),
+            quick("APP", framebuffer::palette::PEACH, "paint", "paint"),
+        ];
+        crate::canvas::emit_chips(&chips);
+    }
 }
 
 pub fn cmd_echo(args: &[String]) -> i32 {
@@ -321,30 +358,40 @@ pub fn cmd_lalaufetch() {
                     );
                 }
             }
-            2 => print_info("OS", palette::TEXT, Color::White, "Nyxara OS 2.0.0-hybrid"),
+            2 => print_info(
+                "OS",
+                palette::TEXT,
+                Color::White,
+                &format!(
+                    "{} {} \"{}\"",
+                    crate::identity::OS_NAME,
+                    crate::identity::OS_RELEASE,
+                    crate::identity::OS_CODENAME
+                ),
+            ),
             3 => print_info("Host", palette::TEXT, Color::White, &cpu_vendor),
             4 => print_info(
                 "Kernel",
                 palette::GREEN,
                 Color::LightGreen,
-                "NyxaraOS 2.0.0-hybrid",
+                &format!("{} {}", crate::identity::OS_NAME, crate::identity::OS_RELEASE),
             ),
             5 => print_info(
                 "Architecture",
                 palette::GREEN,
                 Color::LightGreen,
-                "i686 (32-bit)",
+                &format!("{} (32-bit)", crate::identity::OS_ARCH),
             ),
             6 => print_info("Uptime", palette::GREEN, Color::LightGreen, &uptime_str),
             7 => print_info("Memory", palette::SKY, Color::LightCyan, &mem_str),
             8 => print_info("Display", palette::TEAL, Color::LightCyan, &display_mode),
-            9 => print_info("Shell", palette::TEAL, Color::LightCyan, "NyxaraSH"),
+            9 => print_info("Shell", palette::TEAL, Color::LightCyan, crate::identity::OS_SHELL),
             10 => print_info("CPU", palette::SAPPHIRE, Color::LightBlue, &cpu_brand),
             11 => print_info(
-                "Kernel core",
+                "Ecosystem",
                 palette::SAPPHIRE,
                 Color::LightBlue,
-                "Rust + C hybrid",
+                "NyxFS + Rich-Canvas + NyxC",
             ),
             12 => print_info("Paging", palette::YELLOW, Color::Yellow, paging_str),
             14 => {
