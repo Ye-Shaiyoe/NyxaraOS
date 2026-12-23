@@ -81,6 +81,41 @@ pub fn alloc_frame() -> Option<usize> {
     }
 }
 
+pub fn alloc_frames(count: usize) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    if count == 1 {
+        return alloc_frame();
+    }
+    unsafe {
+        let mut run_start = 0usize;
+        let mut run_len = 0usize;
+        for frame in 0..TOTAL_FRAMES {
+            let idx = frame / 32;
+            let bit = frame % 32;
+            if (BITMAP[idx] & (1 << bit)) == 0 {
+                if run_len == 0 {
+                    run_start = frame;
+                }
+                run_len += 1;
+                if run_len == count {
+                    for f in run_start..(run_start + count) {
+                        let fi = f / 32;
+                        let fb = f % 32;
+                        BITMAP[fi] |= 1 << fb;
+                    }
+                    USED_FRAMES += count;
+                    return Some(run_start * PAGE_SIZE);
+                }
+            } else {
+                run_len = 0;
+            }
+        }
+        None
+    }
+}
+
 pub fn reserve_frame(addr: usize) {
     unsafe {
         set_frame_raw(addr);
