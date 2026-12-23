@@ -262,11 +262,123 @@ pub fn cmd_sysinfo() {
         core::arch::asm!("mov {0:e}, esp", out(reg) esp_val);
     }
 
+    let total_mib = crate::pmm::total_memory() / (1024 * 1024);
+    let free_mib = crate::pmm::free_memory() / (1024 * 1024);
+    let paging = if crate::vmm::is_paging_enabled() {
+        "Active (WP=1, Null Guard)"
+    } else {
+        "Inactive"
+    };
+    let tasks = crate::process::task_snapshots().len();
+
+    if crate::canvas::is_rich_enabled() {
+        let fh = crate::font::FONT_H;
+        let fw = crate::font::FONT_W;
+        let palette = crate::framebuffer::palette::SURFACE0;
+        let border = crate::framebuffer::palette::SURFACE1;
+        let rows_needed = 6usize;
+        if let Some((start_row, _)) = crate::canvas::reserve_rows(rows_needed) {
+            let py = start_row * fh + 2;
+            let card_w = crate::framebuffer::width().saturating_sub(32).min(640);
+            let card_h = rows_needed * fh - 4;
+            crate::framebuffer::draw_rounded_chip(16, py, card_w, card_h, palette, border);
+
+            let header = format!(
+                "{} {} \"{}\"  |  {} Protected Mode",
+                crate::identity::OS_NAME,
+                crate::identity::OS_RELEASE,
+                crate::identity::OS_CODENAME,
+                crate::identity::OS_ARCH
+            );
+            crate::framebuffer::draw_text_transparent(
+                &header,
+                28,
+                py + 5,
+                crate::framebuffer::palette::MAUVE,
+            );
+            crate::framebuffer::fill_rect(
+                28,
+                py + fh + 2,
+                card_w.saturating_sub(24),
+                1,
+                border,
+            );
+
+            let line_y = |idx: usize| py + fh + 6 + idx * fh;
+            let draw_kv = |idx: usize, key: &str, val: &str, val_color: u32| {
+                let y = line_y(idx);
+                crate::framebuffer::draw_text_transparent(
+                    key,
+                    28,
+                    y,
+                    crate::framebuffer::palette::SUBTEXT,
+                );
+                crate::framebuffer::draw_text_transparent(val, 28 + 15 * fw, y, val_color);
+            };
+
+            draw_kv(
+                0,
+                "Uptime / PIT",
+                &format!("{}s ({} ms) | {} ticks @ 100 Hz", uptime_sec, uptime_ms, ticks),
+                crate::framebuffer::palette::GREEN,
+            );
+            draw_kv(
+                1,
+                "Memory / Tasks",
+                &format!("{} MB free / {} MB total | {} active tasks", free_mib, total_mib, tasks),
+                crate::framebuffer::palette::SKY,
+            );
+            draw_kv(
+                2,
+                "Paging / VMM",
+                paging,
+                crate::framebuffer::palette::YELLOW,
+            );
+            draw_kv(
+                3,
+                "ESP / COM1",
+                &format!("0x{:08X} | 0x3F8 @ 38400 baud", esp_val),
+                crate::framebuffer::palette::TEXT,
+            );
+        }
+
+        let quick = |badge: &str, bg: u32, label: &str, cmd: &str| crate::canvas::ChipSpec {
+            badge: String::from(badge),
+            badge_bg: bg,
+            badge_fg: crate::framebuffer::palette::BASE,
+            label: String::from(label),
+            meta: None,
+            bg: crate::framebuffer::palette::SURFACE0,
+            border: crate::framebuffer::palette::SURFACE1,
+            hover_border: bg,
+            text_fg: crate::framebuffer::palette::TEXT,
+            left_action: crate::canvas_core::WidgetAction::RunCommand(String::from(cmd)),
+            right_action: None,
+        };
+        let chips = [
+            quick("MEM", crate::framebuffer::palette::SKY, "free", "free"),
+            quick("PROC", crate::framebuffer::palette::YELLOW, "ps", "ps"),
+            quick("VMM", crate::framebuffer::palette::MAUVE, "vmm test", "vmm test"),
+            quick("FETCH", crate::framebuffer::palette::PINK, "lalaufetch", "lalaufetch"),
+        ];
+        crate::canvas::emit_chips(&chips);
+        return;
+    }
+
     print_colored!(Color::LightCyan, Color::Black, "System Status:\n");
-    println!("  CPU Mode     : 32-bit Protected Mode");
-    println!("  Stack Pointer: 0x{:X}", esp_val);
+    println!(
+        "  OS           : {} {} \"{}\"",
+        crate::identity::OS_NAME,
+        crate::identity::OS_RELEASE,
+        crate::identity::OS_CODENAME
+    );
+    println!("  CPU Mode     : 32-bit Protected Mode ({})", crate::identity::OS_ARCH);
+    println!("  Stack Pointer: 0x{:08X}", esp_val);
     println!("  PIT Ticks    : {} (100 Hz)", ticks);
     println!("  Uptime       : {} seconds ({} ms)", uptime_sec, uptime_ms);
+    println!("  Memory       : {} MB free / {} MB total", free_mib, total_mib);
+    println!("  Paging       : {}", paging);
+    println!("  Tasks        : {} active", tasks);
     println!("  Interrupts   : Enabled (IDT vectors 0..47)");
     println!("  Serial COM1  : 0x3F8 @ 38400 baud");
 }
@@ -360,16 +472,22 @@ pub fn cmd_vmm(args: &str) {
                     crate::vmm::DEMAND_PAGING_START,
                     crate::vmm::DEMAND_PAGING_END
                 );
+                println!("  Demand Faults   : {} auto-allocated via ISR 14", crate::vmm::demand_page_fault_count());
                 println!(
-                    "  Demand Faults   : {} auto-allocated via ISR 14",
-                    crate::vmm::demand_page_fault_count()
+                    "  Null Guard Page : {}",
+                    if crate::vmm::get_phys_addr(0x00000000).is_none() {
+                        "Unmapped (0x00000000 protected)"
+                    } else {
+                        "Mapped (WARNING)"
+                    }
                 );
                 println!("  Protection      : Supervisor Write-Protect (CR0.WP=1)");
             }
         }
         "test" => {
             print_colored!(Color::LightCyan, Color::Black, "[VMM Test] ");
-            println!("Running automated paging and demand-paging verification suite...");
+            println!("Running automated paging, guard, and demand-paging verification suite...");
+            let mut all_ok = true;
 
             print!("  1. Testing Identity Mapping (Kernel & VGA) ... ");
             let k_ok = crate::vmm::get_phys_addr(0x10000) == Some(0x10000);
@@ -377,6 +495,7 @@ pub fn cmd_vmm(args: &str) {
             if k_ok && vga_ok {
                 print_colored!(Color::LightGreen, Color::Black, "PASSED\n");
             } else {
+                all_ok = false;
                 print_colored!(Color::LightRed, Color::Black, "FAILED\n");
             }
 
@@ -393,6 +512,7 @@ pub fn cmd_vmm(args: &str) {
                         crate::vmm::get_phys_addr(0xC0002000).unwrap()
                     );
                 } else {
+                    all_ok = false;
                     print_colored!(Color::LightRed, Color::Black, "FAILED\n");
                 }
             }
@@ -414,14 +534,40 @@ pub fn cmd_vmm(args: &str) {
                 if data_ok {
                     print_colored!(Color::LightGreen, Color::Black, "PASSED\n");
                 } else {
+                    all_ok = false;
                     print_colored!(Color::LightRed, Color::Black, "FAILED\n");
                 }
             } else {
+                all_ok = false;
                 print_colored!(Color::LightRed, Color::Black, "OUT OF MEMORY\n");
             }
 
-            print_colored!(Color::LightGreen, Color::Black, "\n[SUCCESS] ");
-            println!("All Virtual Memory Manager tests executed successfully!");
+            print!("  4. Testing Null Guard Page (0x00000000) ... ");
+            if crate::vmm::get_phys_addr(0x00000000).is_none() {
+                print_colored!(Color::LightGreen, Color::Black, "PASSED\n");
+            } else {
+                all_ok = false;
+                print_colored!(Color::LightRed, Color::Black, "FAILED\n");
+            }
+
+            print!("  5. Testing User Pointer Boundary Validation ... ");
+            let rejects_kernel = crate::vmm::translate_user_byte(0x00200000, false).is_none()
+                && !crate::vmm::validate_user_buffer(0x00200000, 16, false);
+            let rejects_null = !crate::vmm::validate_user_buffer(0x00000000, 4, true);
+            if rejects_kernel && rejects_null {
+                print_colored!(Color::LightGreen, Color::Black, "PASSED\n");
+            } else {
+                all_ok = false;
+                print_colored!(Color::LightRed, Color::Black, "FAILED\n");
+            }
+
+            if all_ok {
+                print_colored!(Color::LightGreen, Color::Black, "\n[SUCCESS] ");
+                println!("All Virtual Memory Manager tests passed!");
+            } else {
+                print_colored!(Color::LightRed, Color::Black, "\n[FAILED] ");
+                println!("One or more Virtual Memory Manager tests failed.");
+            }
         }
         "map" => {
             if parts.len() < 3 {
