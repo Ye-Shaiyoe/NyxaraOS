@@ -29,8 +29,9 @@ All core paging structures reside in safe extended physical memory above 1 MB:
 
 To ensure the kernel code, HAL data, stacks, heap, and memory-mapped BIOS regions execute transparently without address translation overhead:
 - 16 Page Tables are populated to identity map `0x00000000` through `0x03FFFFFF` (64 MB).
-- Every entry has flags: `PAGE_PRESENT | PAGE_WRITABLE` (`0x03`).
+- Every mapped entry is **supervisor-only** with flags: `PAGE_PRESENT | PAGE_WRITABLE` (`0x03`, no `PAGE_USER`).
 - Page Directory entries `0` through `15` point directly to these identity tables.
+- **Null Guard Page**: `ident_tables[0].entries[0]` (`0x00000000..0x00001000`) is explicitly unmapped (`0`) so null pointer dereferences immediately trigger an ISR 14 Page Fault instead of silently accessing low memory.
 
 ## Framebuffer Memory-Mapped I/O
 
@@ -70,6 +71,8 @@ During `vmm::init()`:
 PD entries `16..768` (`0x04000000..0xC0000000`) belong to user tasks; everything else is kernel and shared. The VMM exposes directory-generic operations used by the process subsystem (see [Userland](userland.md)):
 
 - `map_page_in(pd, virt, phys, flags)` / `get_phys_addr_in(pd, virt)` — like the global variants but against an arbitrary directory; TLB invalidation is skipped for inactive directories.
+- `translate_user_byte_in(pd, virt, writable)` / `translate_user_byte(virt, writable)` — validates that a virtual address lies within `USER_SPACE_START..USER_SPACE_END`, both PDE and PTE carry `PAGE_PRESENT | PAGE_USER`, and `PAGE_WRITABLE` is set when `writable` is `true`.
+- `validate_user_buffer(ptr, len, writable)` — overflow-safe page-by-page validation of `[ptr, ptr + len)` for Ring 3 syscall buffers.
 - `clone_kernel_directory()` — a fresh directory holding only the kernel mappings (identity range, LFB, demand zone).
 - `clone_directory_full(pd)` — fork copy: kernel tables shared, user page tables and data frames duplicated eagerly through the identity map.
 - `free_user_space(pd)` — releases every user page table and data frame; the directory frame itself is freed by the caller after switching away.

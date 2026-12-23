@@ -1,6 +1,8 @@
-# Nyxara OS
+# Nyxara OS (`2.0.0-hybrid "Aurora"`)
 
-Nyxara is a hybrid 32-bit x86 (Protected Mode) operating system developed from scratch. It bridges low-level hardware control using **C and Assembly** at the Hardware Abstraction Layer (HAL) with the memory safety, expressive abstractions, and type system of **Rust (`no_std`)** at the kernel core and interactive shell level.
+**A Rust-first 32-bit OS with a Rich-Canvas Shell, persistent NyxFS, and its own companion language (NyxC).**
+
+Nyxara bridges low-level hardware control using **C and Assembly** at the Hardware Abstraction Layer (HAL) with the memory safety, expressive abstractions, and type system of **Rust (`no_std`)** at the kernel core and interactive shell level.
 
 ---
 
@@ -40,7 +42,7 @@ Nyxara is a hybrid 32-bit x86 (Protected Mode) operating system developed from s
 
 ### 1. Bootloader and Assembly Runtime (`boot/`)
 * **`boot/boot.asm`**: 512-byte MBR bootloader. Loads the kernel using BIOS LBA Extended Read (`int 0x13, AH=0x42`) with CHS fallback. Enables the Fast A20 Gate, loads a 32-bit flat Global Descriptor Table, and transitions CPU execution into 32-bit Protected Mode.
-* **`boot/kernel_entry.asm`**: 32-bit entry point at `0x10000`. Sets up kernel stack (`0x90000`), configures FPU/SSE units via `CR0`/`CR4`, and provides interrupt service routine (ISR 0–31) and hardware IRQ (0–15) assembly stubs.
+* **`boot/kernel_entry.asm`**: 32-bit entry point linked via `linker.ld` at `kernel_start = 0x200000` (2 MB). Provides kernel entry, FPU/SSE setup via `CR0`/`CR4`, and interrupt service routine (ISR 0–31) / hardware IRQ (0–15) assembly stubs.
 
 ### 2. Hardware Abstraction Layer (`hal/`) & Drivers
 * **Port I/O (`hal/io.c`, `hal/io.h`)**: Low-level x86 I/O instructions (`inb`, `outb`, `inw`, `outw`, `cli`, `sti`, `hlt`).
@@ -57,31 +59,27 @@ Nyxara is a hybrid 32-bit x86 (Protected Mode) operating system developed from s
   * Network (`hal/rtl8139.c`): Realtek RTL8139 network interface controller initialization.
   * Serial (`hal/serial.c`): UART 16550 serial interface (`COM1` at `0x3F8`, 38400 baud) for logging and debugging.
 
+* **Kernel Core & Power (`kernel/kmain.c`, `kernel/acpi.c`, `kernel/acpi.h`)**: C kernel handoff into Rust (`nyxara_rust_main`) and ACPI table discovery/control.
+
 ### 3. Rust Core and Subsystems (`rust/`)
-* **Entry Point (`rust/src/lib.rs`)**: `#![no_std]` runtime entry (`nyxara_rust_main`), banner rendering, and panic handler.
-* **Virtual File System & Memory (`rust/src/vfs.rs`, `rust/src/heap.rs`)**: In-memory VFS abstraction, file descriptor table, and kernel dynamic memory allocator.
-* **Power & Discovery (`rust/src/acpi.rs`)**: ACPI table parsing (RSDP, RSDT, MADT) for CPU core topology discovery and power control.
-* **Graphics & UI (`rust/src/framebuffer.rs`, `rust/src/editor.rs`)**: Linear framebuffer renderer, graphical cursor compositor with backbuffer restoration, and built-in text editor.
-* **Interactive Shell (`rust/src/shell.rs`, `rust/src/line_editor.rs`)**: Command loop, history navigation, backspace support, and command dispatch.
+* **Entry Point (`rust/src/lib.rs`)**: `#![no_std]` runtime entry (`nyxara_rust_main`), memory init (`PMM`, `Heap`, `VMM`), banner rendering, and panic handler.
+* **Memory & Process (`rust/src/pmm.rs`, `vmm.rs`, `heap.rs`, `process.rs`, `syscall.rs`, `elf.rs`)**: 32 MB physical frame manager, x86 paging/demand paging, 6 MB kernel heap placed after `kernel_end`, cooperative tasking, `int 0x80` syscalls, and ELF loader.
+* **Storage, VFS & NyxFS (`rust/src/disk.rs`, `vfs.rs`, `fd.rs`, `initrd.rs`, `fs/nyxfs/`)**: ATA disk abstraction, persistent NyxFS filesystem, VFS tree, file descriptor table, and embedded initrd binaries.
+* **Networking (`rust/src/net.rs`)**: Network stack on top of the RTL8139 driver (DHCP, DNS, ARP, ICMP ping, HTTP fetch/server, netcat).
+* **Graphics & UI (`rust/src/framebuffer.rs`, `canvas.rs`, `canvas_core.rs`, `font.rs`, `editor.rs`, `mouse.rs`)**: Linear framebuffer renderer, canvas compositor, built-in text editor, and mouse cursor handling.
+* **Interactive Shell (`rust/src/shell.rs`, `shell_lang.rs`, `line_editor.rs`, `commands/`)**: Command loop, history, pipelines (`|`), redirections (`>`, `>>`, `<`), chaining (`;`, `&&`, `||`), environment variables, and aliases.
 
 ---
 
 ## Interactive Shell Commands
 
-| Command | Description |
+| Category | Commands |
 | :--- | :--- |
-| `help` | List all available built-in commands |
-| `about` | Display system architecture and version information |
-| `sysinfo` | Report CPU mode, stack pointer, interrupt state, and timer ticks |
-| `uptime` | Print elapsed time since system boot |
-| `echo <text>` | Echo provided string back to standard output |
-| `color <fg> <bg>` | Change console foreground and background colors (0–15) |
-| `calc <a op b>` | Evaluate simple integer arithmetic (e.g., `calc 42 + 58`) |
-| `mouse [test]` | Display mouse driver status or launch pointer tracking |
-| `paint` | Launch interactive graphical drawing canvas application |
-| `clear` | Clear screen and redraw banner |
-| `panic [msg]` | Trigger a kernel panic to inspect the crash recovery screen |
-| `reboot` | Execute soft CPU reset |
+| **System & Process** | `sysinfo`, `free` / `meminfo`, `uptime`, `vmm`, `syscall`, `ps`, `yield`, `run`, `sleep`, `date`, `time`, `uname`, `whoami`, `hostname`, `panic`, `reboot`, `exit` |
+| **Filesystem (`fs.rs`)** | `pwd`, `cd`, `mkdir`, `ls`, `rm`, `rmdir`, `cp`, `mv`, `stat`, `cat`, `touch`, `write` |
+| **Text & Filters (`filters.rs`)** | `test` / `[`, `grep`, `head`, `tail`, `wc`, `sort`, `uniq`, `tee` |
+| **Networking (`net.rs`)** | `ifconfig` / `netinfo`, `dhcp`, `dns` / `nslookup`, `ping`, `arp`, `netstat`, `curl` / `fetch`, `httpd`, `nc` |
+| **Shell & Utilities (`utils.rs`)** | `help`, `clear`, `about` / `version`, `echo`, `color`, `calc`, `env`, `export`, `unset`, `alias`, `unalias`, `motd`, `lalaufetch`, `mway`, `mouse`, `paint`, `canvas`, `hex` |
 
 ---
 
@@ -95,7 +93,9 @@ Projects/
 │   ├── boot/             # Assembly MBR bootloader and kernel entry
 │   ├── hal/              # C Hardware Abstraction Layer
 │   ├── kernel/           # C kernel routines & ACPI
+│   ├── fs/               # Persistent NyxFS filesystem
 │   ├── rust/             # Rust (#![no_std]) kernel core & shell
+│   ├── tests/            # Host unit tests
 │   ├── tools/            # Build automation scripts (initrd generator)
 │   ├── userland/         # User-space assembly test binaries
 │   ├── Makefile          # Build definition
@@ -250,7 +250,7 @@ gdb -ex "target remote localhost:1234" -ex "symbol-file build/kernel.elf"
 
 Useful GDB breakpoints:
 * `b *0x7c00` (MBR bootloader entry)
-* `b *0x10000` (Protected mode kernel entry)
+* `b *0x200000` (Protected mode kernel entry)
 * `b kmain` (C kernel initialization)
 * `b nyxara_rust_main` (Rust kernel entry)
 
@@ -258,14 +258,19 @@ Useful GDB breakpoints:
 
 ## Unit Testing
 
-Run standalone host tests for kernel data structures:
+Run all standalone host unit tests:
 
 ```bash
-# Test shell line editor and history buffer
-make test-line-editor
+make test
+```
 
-# Test virtual file system path parsing and node tree
-make test-vfs
+Or run individual suites:
+
+```bash
+make test-line-editor   # Shell line editor and history buffer
+make test-vfs           # Virtual file system path parsing and node tree
+make test-shell         # Shell parser, pipelines, redirection, and chaining
+make test-canvas        # Canvas rendering core helpers
 ```
 
 ---

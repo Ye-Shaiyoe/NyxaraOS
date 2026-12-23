@@ -1,4 +1,4 @@
-pub const MAX_LINE_LEN: usize = 70;
+pub const MAX_LINE_LEN: usize = 256;
 
 #[derive(Clone)]
 pub struct LineEditor {
@@ -286,6 +286,14 @@ mod tests {
         editor.move_end();
         assert!(editor.delete_word_backward());
         assert_eq!(editor.as_bytes(), b" world ");
+    }
+
+    #[test]
+    fn supports_long_multiline_commands() {
+        let long_cmd = [b'a'; 150];
+        let editor = editor(&long_cmd);
+        assert_eq!(editor.len(), 150);
+        assert_eq!(editor.cursor(), 150);
     }
 
     #[test]

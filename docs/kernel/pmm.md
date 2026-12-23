@@ -64,6 +64,13 @@ pub fn alloc_frame() -> Option<usize> {
 - **`trailing_ones()`**: Uses CPU instruction `tzcnt` / bit scan to find the lowest 0-bit in `O(1)` time per 32-bit word.
 - Returns physical address `frame * 4096`.
 
+## Contiguous Multi-Frame Allocation (`alloc_frames`)
+
+For subsystems that require contiguous physical memory (such as per-task kernel stacks):
+
+- `pmm::alloc_frames(count)` scans the bitmap for `count` adjacent free 4 KB frames, marks the entire run as allocated, updates `USED_FRAMES`, and returns the base physical address.
+- Returns `None` if no contiguous run of length `count` is available.
+
 ## Deallocation (`free_frame`)
 
 ```rust

@@ -14,9 +14,13 @@ The PIT runs at 100 Hz. On each timer interrupt, `nyxara_scheduler_tick()` updat
 
 `sleep(ticks)` blocks a task until a later tick; `waitpid` blocks with `wake_at = u64::MAX` so only the exiting child can wake the waiter. Each task's `stack_top` is permanent (never zeroed by the tick), which keeps `TSS.esp0` pointing at the owning task's kernel stack across every switch.
 
-## Kernel Stacks & TSS
+## Kernel Stacks, Guard Pages & TSS
 
-Each task owns a 4 KB kernel stack (`STACKS`). Because `TSS.esp0` is updated on every context switch, an interrupt or `int 0x80` from Ring 3 always pushes its frame onto the owning task's kernel stack; saved frames are never clobbered by other tasks. The TSS `ss0` is `0x10`. Kernel tasks preempted in Ring 0 save their frame on the boot stack.
+Each task owns a **16 KB contiguous kernel stack** (`STACK_PAGES = 4`, allocated via `pmm::alloc_frames(STACK_PAGES)` and zero-initialized on creation). Because `TSS.esp0` is updated on every context switch, an interrupt or `int 0x80` from Ring 3 always pushes its frame onto the owning task's kernel stack; saved frames are never clobbered by other tasks. The TSS `ss0` is `0x10`. Kernel tasks preempted in Ring 0 save their frame on the boot stack.
+
+On the user-space side, `prepare_address_space` maps `USER_STACK_PAGES` (2 pages / 8 KB) immediately below `USER_STACK_TOP` (`0x08000000`), and leaves the page directly beneath it (`USER_STACK_GUARD`) unmapped as a stack guard page.
+
+Scheduler state queries and mutations (`free_slot`, `init`, `register_task`, `get_stack_top`, `tick_count`, `current_pid`, `task_snapshots`, and per-task FD accessors) are wrapped in `with_irq_disabled`, which saves `EFLAGS`, disables interrupts (`cli`), and restores `IF` only if interrupts were previously enabled.
 
 ## Privilege Transition
 
@@ -40,8 +44,7 @@ Two paths resume tasks from Ring 0:
 ## Current Limits
 
 - `fork` copies user memory eagerly; copy-on-write is not implemented.
-- The quantum and task table are fixed (8 tasks, 4 KB kernel stacks).
-- `sys_read` is a stub, so user tasks cannot do blocking input yet.
+- The quantum and task table are fixed (8 tasks, 16 KB kernel stacks).
 - Ring 0 tasks cannot `exit` via syscall; the shell is a permanent root task.
 
 See [System Calls](syscalls.md), [Userland](userland.md), and [Virtual Memory](vmm.md) for the related interfaces.

@@ -33,6 +33,15 @@ All 9 declared syscalls are implemented (`SYS_EXIT`, `SYS_FORK`, `SYS_READ`, `SY
 
 `fork`, `waitpid`, and `exit` are gated to Ring 3 (`regs.cs & 3 == 3`); calling them from kernel context returns `-EPERM` (`-1`). See [Userland](userland.md) for full process semantics.
 
+## User Pointer Validation
+
+For syscalls invoked from Ring 3 (`is_user = (regs.cs & 3) == 3`), pointers are strictly validated before kernel access:
+
+- **Buffer syscalls (`sys_read`, `sys_write`)**: call `vmm::validate_user_buffer(ptr, count, writable)` upfront (returning `-EFAULT` / `-14` on any invalid, unmapped, kernel-space, or read-only-for-write address) and translate each byte via `vmm::translate_user_byte`.
+- **Path strings (`sys_open`, `sys_execve`)**: `read_user_cstr` checks address arithmetic overflow and translates every byte through `vmm::translate_user_byte` when `is_user` is true.
+- **Ring 0 internal calls** (such as the boot-time `int 0x80` smoke test) continue to resolve kernel pointers via `vmm::get_phys_addr`.
+- **`waitpid` status pointer**: `write_user_i32` validates the destination using `vmm::translate_user_byte_in(pd, addr, true)`.
+
 ### System Call Descriptions
 
 #### `sys_exit` (`EAX = 1`)
@@ -46,14 +55,14 @@ All 9 declared syscalls are implemented (`SYS_EXIT`, `SYS_FORK`, `SYS_READ`, `SY
 #### `sys_read` (`EAX = 3`)
 - **Arguments**: `EBX`: File descriptor (`int fd`), `ECX`: Destination buffer (`void* buf`), `EDX`: Byte count (`size_t count`).
 - **Behavior**:
-  - `fd == 0` (stdin): Reads from the shell pipe/redirect buffer (`commands::read_pipe_stdin`) if active; otherwise reads PS/2 keyboard input, yielding while waiting and translating user pointers via `vmm::get_phys_addr()`.
-  - `fd >= 3`: Reads up to `count` bytes from the open VFS file descriptor at its current offset (`vfs::read_file_offset`), advancing the descriptor offset. Returns `-EBADF` (`-9`) for invalid descriptors and `-EFAULT` (`-14`) for unmapped user buffers.
+  - `fd == 0` (stdin): Reads from the shell pipe/redirect buffer (`commands::read_pipe_stdin`) if active; otherwise reads PS/2 keyboard input, yielding while waiting and translating validated user pointers.
+  - `fd >= 3`: Reads up to `count` bytes from the open VFS file descriptor at its current offset (`vfs::read_file_offset`), advancing the descriptor offset. Returns `-EBADF` (`-9`) for invalid descriptors and `-EFAULT` (`-14`) for invalid/unmapped/non-writable user buffers.
 
 #### `sys_write` (`EAX = 4`)
 - **Arguments**: `EBX`: File descriptor (`int fd`), `ECX`: Source buffer (`const void* buf`), `EDX`: Byte count (`size_t count`).
 - **Behavior**:
-  - `fd == 1` (stdout) or `fd == 2` (stderr): Translates user pages via `vmm::get_phys_addr()`. If shell pipeline/redirection capture is active (`vga::write_capture_bytes`), appends output to the capture buffer; otherwise writes to the console and `[Syscall stdout]` serial log.
-  - `fd >= 3`: Writes into the VFS file backing the open descriptor at its current offset and advances the offset. Returns `-EBADF` (`-9`) for invalid descriptors.
+  - `fd == 1` (stdout) or `fd == 2` (stderr): Validates the buffer for Ring 3 callers (returning `-EFAULT` if invalid). If shell pipeline/redirection capture is active (`vga::write_capture_bytes`), appends output to the capture buffer; otherwise writes to the console and `[Syscall stdout]` serial log.
+  - `fd >= 3`: Writes into the VFS file backing the open descriptor at its current offset and advances the offset. Returns `-EBADF` (`-9`) for invalid descriptors and `-EFAULT` (`-14`) for invalid user buffers.
 
 #### `sys_open` (`EAX = 5`)
 - **Arguments**: `EBX`: NUL-terminated VFS path (`const char* path`), `ECX`: Open flags (`O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`).
