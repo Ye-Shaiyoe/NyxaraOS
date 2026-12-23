@@ -8,7 +8,8 @@ Nyxara bridges low-level hardware control using **C and Assembly** at the Hardwa
 
 ## Preview
 
-<img width="830" height="424" alt="Nyxara OS Preview" src="https://github.com/user-attachments/assets/3d597770-9a72-4257-be91-7878536a452a" />
+<img width="1920" height="1080" alt="photo-collage png" src="https://github.com/user-attachments/assets/5481c0d2-de37-4e04-b72a-6c4406746f5c" />
+
 
 ---
 
