@@ -169,7 +169,7 @@ pub fn run_shell() -> ! {
             ) {
                 match action {
                     WidgetAction::RunCommand(cmd_str) => {
-                        set_input_cursor(prompt_x, prompt_y, editor.cursor());
+                        set_input_cursor(prompt_x, prompt_y, editor.len());
                         println!();
                         print_colored!(Color::DarkGray, Color::Black, "[canvas] ");
                         print_colored!(Color::LightCyan, Color::Black, "{}\n", cmd_str);
@@ -187,7 +187,7 @@ pub fn run_shell() -> ! {
                     WidgetAction::FillCommand(cmd_str) => {
                         let old_len = editor.len();
                         editor.set_line(cmd_str.as_bytes());
-                        redraw_line(prompt_x, prompt_y, &editor, old_len);
+                        redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
                     }
                 }
             }
@@ -208,7 +208,7 @@ pub fn run_shell() -> ! {
         }
         match key {
             KEY_ENTER | KEY_RETURN => {
-                set_input_cursor(prompt_x, prompt_y, editor.cursor());
+                set_input_cursor(prompt_x, prompt_y, editor.len());
                 println!();
                 if !editor.as_bytes().is_empty() {
                     let command = editor.as_bytes();
@@ -226,7 +226,7 @@ pub fn run_shell() -> ! {
             }
 
             KEY_CTRL_C => {
-                set_input_cursor(prompt_x, prompt_y, editor.cursor());
+                set_input_cursor(prompt_x, prompt_y, editor.len());
                 print_colored!(Color::LightRed, Color::Black, "^C\n");
                 editor.clear();
                 history_index = None;
@@ -240,7 +240,7 @@ pub fn run_shell() -> ! {
                     &history,
                     &mut reverse_search,
                     prompt_x,
-                    prompt_y,
+                    &mut prompt_y,
                 );
             }
 
@@ -248,39 +248,39 @@ pub fn run_shell() -> ! {
                 vga::clear_screen();
                 print_prompt();
                 (prompt_x, prompt_y) = vga::get_cursor();
-                redraw_line(prompt_x, prompt_y, &editor, 0);
+                redraw_line(prompt_x, &mut prompt_y, &editor, 0);
             }
 
-            KEY_LEFT => move_input_cursor(&mut editor, prompt_x, prompt_y, LineEditor::move_left),
-            KEY_RIGHT => move_input_cursor(&mut editor, prompt_x, prompt_y, LineEditor::move_right),
+            KEY_LEFT => move_input_cursor(&mut editor, prompt_x, &mut prompt_y, LineEditor::move_left),
+            KEY_RIGHT => move_input_cursor(&mut editor, prompt_x, &mut prompt_y, LineEditor::move_right),
             KEY_SHIFT_LEFT => {
                 editor.extend_left();
-                redraw_line(prompt_x, prompt_y, &editor, editor.len());
+                redraw_line(prompt_x, &mut prompt_y, &editor, editor.len());
             }
             KEY_SHIFT_RIGHT => {
                 editor.extend_right();
-                redraw_line(prompt_x, prompt_y, &editor, editor.len());
+                redraw_line(prompt_x, &mut prompt_y, &editor, editor.len());
             }
             KEY_SHIFT_HOME => {
                 editor.extend_home();
-                redraw_line(prompt_x, prompt_y, &editor, editor.len());
+                redraw_line(prompt_x, &mut prompt_y, &editor, editor.len());
             }
             KEY_SHIFT_END => {
                 editor.extend_end();
-                redraw_line(prompt_x, prompt_y, &editor, editor.len());
+                redraw_line(prompt_x, &mut prompt_y, &editor, editor.len());
             }
 
             KEY_CTRL_LEFT => {
-                move_input_cursor(&mut editor, prompt_x, prompt_y, LineEditor::move_word_left)
+                move_input_cursor(&mut editor, prompt_x, &mut prompt_y, LineEditor::move_word_left)
             }
             KEY_CTRL_RIGHT => {
-                move_input_cursor(&mut editor, prompt_x, prompt_y, LineEditor::move_word_right)
+                move_input_cursor(&mut editor, prompt_x, &mut prompt_y, LineEditor::move_word_right)
             }
             KEY_HOME | KEY_CTRL_A => {
-                move_input_cursor(&mut editor, prompt_x, prompt_y, LineEditor::move_home)
+                move_input_cursor(&mut editor, prompt_x, &mut prompt_y, LineEditor::move_home)
             }
             KEY_END | KEY_CTRL_E => {
-                move_input_cursor(&mut editor, prompt_x, prompt_y, LineEditor::move_end)
+                move_input_cursor(&mut editor, prompt_x, &mut prompt_y, LineEditor::move_end)
             }
 
             KEY_UP => {
@@ -297,7 +297,7 @@ pub fn run_shell() -> ! {
                     if let Some(command) = history.get(next) {
                         let old_len = editor.len();
                         editor.set_line(command);
-                        redraw_line(prompt_x, prompt_y, &editor, old_len);
+                        redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
                     }
                 }
             }
@@ -309,51 +309,72 @@ pub fn run_shell() -> ! {
                         if let Some(command) = history.get(next) {
                             let old_len = editor.len();
                             editor.set_line(command);
-                            redraw_line(prompt_x, prompt_y, &editor, old_len);
+                            redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
                         }
                     } else {
                         history_index = None;
                         let old_len = editor.len();
                         editor = draft.clone();
-                        redraw_line(prompt_x, prompt_y, &editor, old_len);
+                        redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
                     }
+                }
+            }
+            KEY_PAGE_UP => {
+                if history.count > 0 {
+                    if history_index.is_none() {
+                        draft = editor.clone();
+                    }
+                    history_index = Some(0);
+                    if let Some(command) = history.get(0) {
+                        let old_len = editor.len();
+                        editor.set_line(command);
+                        redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
+                    }
+                }
+            }
+            KEY_PAGE_DOWN => {
+                if history_index.is_some() {
+                    history_index = None;
+                    let old_len = editor.len();
+                    editor = draft.clone();
+                    redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
                 }
             }
 
             KEY_BACKSPACE | KEY_DEL_CHAR => {
                 let old_len = editor.len();
                 editor.backspace();
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
             KEY_DELETE | KEY_CTRL_D => {
                 let old_len = editor.len();
                 editor.delete_char();
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
             KEY_ALT_BACKSPACE | KEY_CTRL_W => {
                 let old_len = editor.len();
                 editor.delete_word_backward();
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
             KEY_ALT_DELETE => {
                 let old_len = editor.len();
                 editor.delete_word_forward();
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
             KEY_CTRL_U => {
                 let old_len = editor.len();
                 editor.clear();
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
             KEY_CTRL_K => {
                 let old_len = editor.len();
                 editor.kill_to_end();
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
 
             KEY_SHIFT_TAB => {
                 editor.clear_selection();
-                redraw_line(prompt_x, prompt_y, &editor, editor.len());
+                redraw_line(prompt_x, &mut prompt_y, &editor, editor.len());
             }
             KEY_TAB => {
                 let old_len = editor.len();
@@ -367,16 +388,33 @@ pub fn run_shell() -> ! {
                     print_prompt();
                     (prompt_x, prompt_y) = vga::get_cursor();
                 }
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
 
             ascii if ascii >= 32 && ascii <= 126 => {
                 let old_len = editor.len();
                 editor.insert(ascii as u8);
-                redraw_line(prompt_x, prompt_y, &editor, old_len);
+                redraw_line(prompt_x, &mut prompt_y, &editor, old_len);
             }
             _ => {}
         }
+    }
+}
+
+fn ensure_visible_rows(prompt_x: usize, prompt_y: &mut usize, max_offset: usize) {
+    let (cols, rows) = vga::get_dimensions();
+    if cols == 0 || rows == 0 {
+        return;
+    }
+    loop {
+        let end_row = prompt_y.saturating_add(prompt_x.saturating_add(max_offset) / cols);
+        if end_row < rows || *prompt_y == 0 {
+            break;
+        }
+        // Scroll the console up by one line in both framebuffer and VGA text modes.
+        vga::set_cursor(cols - 1, rows - 1);
+        vga::putchar(b'\n');
+        *prompt_y -= 1;
     }
 }
 
@@ -400,7 +438,7 @@ fn set_input_cursor(prompt_x: usize, prompt_y: usize, offset: usize) {
 fn move_input_cursor(
     editor: &mut LineEditor,
     prompt_x: usize,
-    prompt_y: usize,
+    prompt_y: &mut usize,
     op: fn(&mut LineEditor),
 ) {
     let had_selection = editor.selection().is_some();
@@ -408,7 +446,7 @@ fn move_input_cursor(
     if had_selection {
         redraw_line(prompt_x, prompt_y, editor, editor.len());
     } else {
-        set_input_cursor(prompt_x, prompt_y, editor.cursor());
+        set_input_cursor(prompt_x, *prompt_y, editor.cursor());
     }
 }
 
@@ -418,24 +456,26 @@ fn draw_input_cell(prompt_x: usize, prompt_y: usize, offset: usize, ch: u8) {
     }
 }
 
-fn redraw_line(prompt_x: usize, prompt_y: usize, editor: &LineEditor, old_len: usize) {
+fn redraw_line(prompt_x: usize, prompt_y: &mut usize, editor: &LineEditor, old_len: usize) {
     let len = editor.len();
+    let draw_len = len.max(old_len);
+    ensure_visible_rows(prompt_x, prompt_y, draw_len);
+
     if editor.selection().is_none() && old_len + 1 == len && editor.cursor() == len {
-        draw_input_cell(prompt_x, prompt_y, len - 1, editor.as_bytes()[len - 1]);
-        set_input_cursor(prompt_x, prompt_y, editor.cursor());
+        draw_input_cell(prompt_x, *prompt_y, len - 1, editor.as_bytes()[len - 1]);
+        set_input_cursor(prompt_x, *prompt_y, editor.cursor());
         return;
     }
     if editor.selection().is_none() && old_len == len + 1 && editor.cursor() == len {
-        draw_input_cell(prompt_x, prompt_y, len, b' ');
-        set_input_cursor(prompt_x, prompt_y, editor.cursor());
+        draw_input_cell(prompt_x, *prompt_y, len, b' ');
+        set_input_cursor(prompt_x, *prompt_y, editor.cursor());
         return;
     }
 
-    let draw_len = len.max(old_len);
     let selection = editor.selection();
 
     for offset in 0..draw_len {
-        let Some((x, y)) = input_position(prompt_x, prompt_y, offset) else {
+        let Some((x, y)) = input_position(prompt_x, *prompt_y, offset) else {
             break;
         };
         let ch = if offset < len {
@@ -451,7 +491,7 @@ fn redraw_line(prompt_x: usize, prompt_y: usize, editor: &LineEditor, old_len: u
         };
         vga::putchar_at(ch, color, x, y);
     }
-    set_input_cursor(prompt_x, prompt_y, editor.cursor());
+    set_input_cursor(prompt_x, *prompt_y, editor.cursor());
 }
 
 fn complete_input(
@@ -628,7 +668,7 @@ fn reverse_search_input(
     history: &CommandHistory,
     state: &mut Option<ReverseSearchState>,
     prompt_x: usize,
-    prompt_y: usize,
+    prompt_y: &mut usize,
 ) {
     if state.is_none() {
         *state = Some(ReverseSearchState {
@@ -692,7 +732,8 @@ fn poll_canvas_mouse(
                 let had_sel = editor.selection().is_some();
                 editor.set_cursor(target);
                 if had_sel {
-                    redraw_line(prompt_x, prompt_y, editor, editor.len());
+                    let mut py = prompt_y;
+                    redraw_line(prompt_x, &mut py, editor, editor.len());
                 } else {
                     set_input_cursor(prompt_x, prompt_y, editor.cursor());
                 }
@@ -708,13 +749,17 @@ fn poll_canvas_mouse(
 }
 
 fn print_prompt() {
+    let user = commands::get_env("USER").unwrap_or(crate::identity::OS_DEFAULT_USER);
+    let host = commands::get_env("HOSTNAME").unwrap_or(crate::identity::OS_DEFAULT_HOST);
     let directory = crate::vfs::current_dir();
     let status = commands::last_status();
-    print_colored!(Color::LightGreen, Color::Black, "nyxara");
-    print_colored!(Color::LightCyan, Color::Black, " {} ", directory);
+
+    print_colored!(Color::LightGreen, Color::Black, "{}@{}", user, host);
+    print_colored!(Color::DarkGray, Color::Black, ":");
+    print_colored!(Color::LightCyan, Color::Black, "{}", directory);
     if status != 0 {
-        print_colored!(Color::LightRed, Color::Black, "[{}] > ", status);
+        print_colored!(Color::LightRed, Color::Black, " [{}] > ", status);
     } else {
-        print_colored!(Color::LightCyan, Color::Black, "> ");
+        print_colored!(Color::LightGreen, Color::Black, " > ");
     }
 }
