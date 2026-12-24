@@ -82,6 +82,11 @@ fn normalize_path(cwd: &str, input: &str) -> Option<String> {
     Some(path)
 }
 
+/// Resolve `input` against an explicit working directory into an absolute path.
+pub fn resolve_path(cwd: &str, input: &str) -> Option<String> {
+    normalize_path(cwd, input)
+}
+
 fn parent_path(path: &str) -> &str {
     match path.rfind('/') {
         Some(0) | None => "/",
@@ -172,16 +177,25 @@ pub fn current_dir() -> String {
     }
 }
 
-pub fn change_dir(path: &str) -> Result<(), i32> {
+/// Validate that `path` resolves to an existing directory relative to `cwd`.
+pub fn resolve_directory(cwd: &str, path: &str) -> Result<String, i32> {
     unsafe {
-        let fs = (&mut *RAMFS.0.get()).as_mut().ok_or(-5)?;
-        let target = normalize_path(&fs.current_dir, path).ok_or(-2)?;
+        let fs = (&*RAMFS.0.get()).as_ref().ok_or(-5)?;
+        let target = normalize_path(cwd, path).ok_or(-2)?;
         if !has_directory(fs, &target) {
             return Err(-2);
         }
-        fs.current_dir = target;
-        Ok(())
+        Ok(target)
     }
+}
+
+pub fn change_dir(path: &str) -> Result<(), i32> {
+    let target = resolve_directory(&current_dir(), path)?;
+    unsafe {
+        let fs = (&mut *RAMFS.0.get()).as_mut().ok_or(-5)?;
+        fs.current_dir = target;
+    }
+    Ok(())
 }
 
 pub fn make_dir(path: &str) -> Result<(), i32> {
@@ -271,22 +285,29 @@ fn is_ramfs_only(path: &str) -> bool {
     path.starts_with("/tmp") || path.starts_with("/dev")
 }
 
-pub fn read_file(name: &str) -> Option<Vec<u8>> {
-    let cur = current_dir();
-    let path = normalize_path(&cur, name)?;
-    if crate::nyxfs::is_mounted() && !is_ramfs_only(&path) {
-        if let Some(data) = crate::nyxfs::read_file(&path) {
+fn read_file_abs(path: &str) -> Option<Vec<u8>> {
+    if crate::nyxfs::is_mounted() && !is_ramfs_only(path) {
+        if let Some(data) = crate::nyxfs::read_file(path) {
             return Some(data);
         }
     }
     unsafe {
         let fs = (*RAMFS.0.get()).as_ref()?;
-        let inode = find_inode(fs, &path)?;
+        let inode = find_inode(fs, path)?;
         if inode.inode_type != InodeType::File {
             return None;
         }
         Some(inode.data.clone())
     }
+}
+
+pub fn read_file_in(cwd: &str, name: &str) -> Option<Vec<u8>> {
+    let path = normalize_path(cwd, name)?;
+    read_file_abs(&path)
+}
+
+pub fn read_file(name: &str) -> Option<Vec<u8>> {
+    read_file_in(&current_dir(), name)
 }
 
 pub fn remove_file(name: &str) -> Result<(), i32> {
@@ -378,31 +399,38 @@ pub fn move_file(source: &str, destination: &str) -> Result<(), i32> {
     }
 }
 
-pub fn stat(path: &str) -> Option<(String, InodeType, usize)> {
+fn stat_abs(target: &str) -> Option<(String, InodeType, usize)> {
     unsafe {
         let fs = (*RAMFS.0.get()).as_ref()?;
-        let target = normalize_path(&fs.current_dir, path).unwrap_or_else(|| String::from("/"));
         if target == "/" {
-            return Some((target, InodeType::Directory, 0));
+            return Some((String::from("/"), InodeType::Directory, 0));
         }
-        let inode = find_inode(fs, &target)?;
+        let inode = find_inode(fs, target)?;
         Some((inode.name.clone(), inode.inode_type, inode.get_size()))
     }
 }
 
-pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32> {
-    let cur = current_dir();
-    let path = normalize_path(&cur, name).ok_or(-22)?;
+pub fn stat_in(cwd: &str, path: &str) -> Option<(String, InodeType, usize)> {
+    let target = normalize_path(cwd, path).unwrap_or_else(|| String::from("/"));
+    stat_abs(&target)
+}
+
+pub fn stat(path: &str) -> Option<(String, InodeType, usize)> {
+    let target = normalize_path(&current_dir(), path).unwrap_or_else(|| String::from("/"));
+    stat_abs(&target)
+}
+
+fn write_file_abs(path: &str, data: &[u8]) -> Result<(), i32> {
     if path == "/" {
         return Err(-2);
     }
-    if crate::nyxfs::is_mounted() && !is_ramfs_only(&path) {
-        crate::nyxfs::write_file(&path, data)?;
+    if crate::nyxfs::is_mounted() && !is_ramfs_only(path) {
+        crate::nyxfs::write_file(path, data)?;
     }
     unsafe {
         let fs = (&mut *RAMFS.0.get()).as_mut().ok_or(-5)?;
-        if !has_directory(fs, parent_path(&path)) {
-            let _ = make_dir_p(parent_path(&path));
+        if !has_directory(fs, parent_path(path)) {
+            let _ = make_dir_p(parent_path(path));
         }
         if let Some(inode) = fs.files.iter_mut().find(|inode| inode.name == path) {
             if inode.inode_type != InodeType::File {
@@ -413,7 +441,7 @@ pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32> {
             return Ok(());
         }
         fs.files.push(MemoryInode {
-            name: path,
+            name: String::from(path),
             inode_type: InodeType::File,
             data: data.to_vec(),
         });
@@ -421,22 +449,45 @@ pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32> {
     }
 }
 
-pub fn read_file_offset(name: &str, offset: usize, buf: &mut [u8]) -> Result<usize, i32> {
-    let cur = current_dir();
-    let path = normalize_path(&cur, name).ok_or(-2)?;
-    if crate::nyxfs::is_mounted() && !is_ramfs_only(&path) {
-        if let Ok(bytes) = crate::nyxfs::read_file_offset(&path, offset, buf) {
+pub fn write_file_in(cwd: &str, name: &str, data: &[u8]) -> Result<(), i32> {
+    let path = normalize_path(cwd, name).ok_or(-22)?;
+    write_file_abs(&path, data)
+}
+
+pub fn write_file(name: &str, data: &[u8]) -> Result<(), i32> {
+    let path = normalize_path(&current_dir(), name).ok_or(-22)?;
+    write_file_abs(&path, data)
+}
+
+fn read_file_offset_abs(path: &str, offset: usize, buf: &mut [u8]) -> Result<usize, i32> {
+    if crate::nyxfs::is_mounted() && !is_ramfs_only(path) {
+        if let Ok(bytes) = crate::nyxfs::read_file_offset(path, offset, buf) {
             return Ok(bytes);
         }
     }
     unsafe {
         let fs = (*RAMFS.0.get()).as_ref().ok_or(-5)?;
-        let inode = find_inode(fs, &path).ok_or(-2)?;
+        let inode = find_inode(fs, path).ok_or(-2)?;
         if inode.inode_type != InodeType::File {
             return Err(-21);
         }
         inode.read(offset, buf)
     }
+}
+
+pub fn read_file_offset_in(
+    cwd: &str,
+    name: &str,
+    offset: usize,
+    buf: &mut [u8],
+) -> Result<usize, i32> {
+    let path = normalize_path(cwd, name).ok_or(-2)?;
+    read_file_offset_abs(&path, offset, buf)
+}
+
+pub fn read_file_offset(name: &str, offset: usize, buf: &mut [u8]) -> Result<usize, i32> {
+    let path = normalize_path(&current_dir(), name).ok_or(-2)?;
+    read_file_offset_abs(&path, offset, buf)
 }
 
 pub fn write_file_ramfs_only(path: &str, data: &[u8]) -> Result<(), i32> {
