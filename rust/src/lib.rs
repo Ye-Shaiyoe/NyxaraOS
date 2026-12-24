@@ -213,6 +213,11 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     crate::serial::log_mem(pmm::total_memory() / 1024, pmm::free_memory() / 1024);
 
     let test_msg = "POSIX syscall test verified at boot.\n";
+    // Run automated self-test of Virtual Memory Manager (Identity & Demand Paging)
+    vmm::test_vmm();
+
+    process::init();
+
     unsafe {
         core::arch::asm!(
             "int 0x80",
@@ -223,9 +228,5 @@ pub extern "C" fn nyxara_rust_main() -> ! {
         );
     }
 
-    // Run automated self-test of Virtual Memory Manager (Identity & Demand Paging)
-    vmm::test_vmm();
-
-    process::init();
     shell::run_shell();
 }
