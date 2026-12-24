@@ -47,6 +47,7 @@ pub fn cmd_cd(args: &[String]) -> i32 {
 
     crate::commands::set_env("OLDPWD", &prev);
     let now = crate::vfs::current_dir();
+    crate::process::set_current_cwd(&now);
     crate::commands::set_env("PWD", &now);
     0
 }
