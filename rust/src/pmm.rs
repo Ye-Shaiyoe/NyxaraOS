@@ -4,12 +4,16 @@ const TOTAL_PAGES: usize = MAX_PHYSICAL_MEM / PAGE_SIZE;
 const BITMAP_ENTRIES: usize = TOTAL_PAGES / 32;
 
 static mut BITMAP: [u32; BITMAP_ENTRIES] = [0xFFFFFFFF; BITMAP_ENTRIES];
+static mut REFS: [u16; TOTAL_PAGES] = [0; TOTAL_PAGES];
 static mut TOTAL_FRAMES: usize = 0;
 static mut USED_FRAMES: usize = 0;
 
 pub fn init(mem_size: usize, kernel_start: usize, kernel_end: usize) {
     let pages = mem_size / PAGE_SIZE;
     unsafe {
+        for i in 0..TOTAL_PAGES {
+            REFS[i] = 0;
+        }
         TOTAL_FRAMES = if pages > TOTAL_PAGES {
             TOTAL_PAGES
         } else {
@@ -47,6 +51,9 @@ unsafe fn set_frame_raw(addr: usize) {
         BITMAP[idx] |= 1 << off;
         USED_FRAMES += 1;
     }
+    if frame < TOTAL_PAGES && REFS[frame] == 0 {
+        REFS[frame] = 1;
+    }
 }
 
 unsafe fn free_frame_raw(addr: usize) {
@@ -56,6 +63,9 @@ unsafe fn free_frame_raw(addr: usize) {
     if idx < BITMAP_ENTRIES && (BITMAP[idx] & (1 << off)) != 0 {
         BITMAP[idx] &= !(1 << off);
         USED_FRAMES -= 1;
+    }
+    if frame < TOTAL_PAGES {
+        REFS[frame] = 0;
     }
 }
 
@@ -71,6 +81,7 @@ pub fn alloc_frame() -> Option<usize> {
                     }
                     if (BITMAP[idx] & (1 << bit)) == 0 {
                         BITMAP[idx] |= 1 << bit;
+                        REFS[frame] = 1;
                         USED_FRAMES += 1;
                         return Some(frame * PAGE_SIZE);
                     }
@@ -104,6 +115,7 @@ pub fn alloc_frames(count: usize) -> Option<usize> {
                         let fi = f / 32;
                         let fb = f % 32;
                         BITMAP[fi] |= 1 << fb;
+                        REFS[f] = 1;
                     }
                     USED_FRAMES += count;
                     return Some(run_start * PAGE_SIZE);
@@ -122,9 +134,40 @@ pub fn reserve_frame(addr: usize) {
     }
 }
 
+/// Increment the reference count of an already allocated frame (copy-on-write sharing).
+pub fn retain_frame(addr: usize) {
+    unsafe {
+        let frame = addr / PAGE_SIZE;
+        if frame < TOTAL_FRAMES && REFS[frame] > 0 {
+            REFS[frame] = REFS[frame].saturating_add(1);
+        }
+    }
+}
+
+/// Drop one reference to a frame. The frame returns to the bitmap only when
+/// the last reference is released.
 pub fn free_frame(addr: usize) {
     unsafe {
+        let frame = addr / PAGE_SIZE;
+        if frame >= TOTAL_FRAMES {
+            return;
+        }
+        if REFS[frame] > 1 {
+            REFS[frame] -= 1;
+            return;
+        }
         free_frame_raw(addr);
+    }
+}
+
+pub fn frame_refcount(addr: usize) -> u16 {
+    unsafe {
+        let frame = addr / PAGE_SIZE;
+        if frame < TOTAL_FRAMES {
+            REFS[frame]
+        } else {
+            0
+        }
     }
 }
 
