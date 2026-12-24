@@ -59,9 +59,9 @@ Nyxara OS includes over 55 built-in shell commands implemented across `rust/src/
   - `yield`: Voluntarily yields the CPU to the round-robin scheduler.
   - `sleep <ticks>`: Blocks the current task for the specified number of 100 Hz PIT ticks.
 
-#### `run <program>` / `hello` / `<command>`
-- **Syntax**: `run <name_or_path>` or `hello` or `<program_in_PATH>`
-- **Description**: Resolves an ELF32 binary via `$PATH` (default `/bin`) or explicit VFS path, spawns it as an isolated Ring 3 process, waits for completion, and returns its exit code. Unrecognized shell commands also fall back to `$PATH` lookup.
+#### `run <program> [args...]` / `hello` / `<command> [args...]`
+- **Syntax**: `run <name_or_path> [args...]` or `hello` or `<program_in_PATH> [args...]`
+- **Description**: Resolves an ELF32 binary via `$PATH` (default `/bin`) or explicit VFS path (relative to the current task cwd), spawns it with the supplied arguments as `argv` and current shell variables as `envp`, waits for completion, and returns its exit code. Unrecognized shell commands also fall back to `$PATH` lookup with their arguments. Use `run demo alpha beta` to execute the libc/COW/cwd/pipe/exec self-test.
 
 #### `sudo <command> [args...]`
 - **Syntax**: `sudo <command> [args...]`

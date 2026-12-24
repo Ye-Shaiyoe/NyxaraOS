@@ -1,96 +1,119 @@
 # Unix System Calls (`int 0x80`)
 
-Nyxara implements a Unix-like syscall dispatcher on software interrupt vector 128 (`0x80`) in `rust/src/syscall.rs`. The trap gate is callable from Ring 3 and bridges userland processes to VFS file descriptors, shell pipes/redirections, and process management.
+Nyxara implements a Unix-like syscall dispatcher on software interrupt vector 128 (`0x80`) in `rust/src/syscall.rs`. The trap gate is callable from Ring 3 and bridges userland processes to VFS file descriptors, pipes, process management, and per-task working directories.
 
 ## ABI & Register Calling Convention
 
-Nyxara adheres to the standard Linux i386 ABI calling convention:
+Nyxara follows the Linux i386 syscall convention:
 
-| Register | Purpose | Description |
-|---|---|---|
-| **`EAX`** | Syscall Number / Return Value | Input: System call ID. Output: Return code or negative errno. |
-| **`EBX`** | Argument 1 | First parameter (e.g. file descriptor, pointer, or exit code) |
-| **`ECX`** | Argument 2 | Second parameter (e.g. buffer pointer or flags) |
-| **`EDX`** | Argument 3 | Third parameter (e.g. buffer length) |
-| **`ESI`** | Argument 4 | Fourth parameter |
-| **`EDI`** | Argument 5 | Fifth parameter |
+| Register | Purpose |
+|---|---|
+| **`EAX`** | Syscall number on input; return value (or negative errno) on output |
+| **`EBX`** | Argument 1 |
+| **`ECX`** | Argument 2 |
+| **`EDX`** | Argument 3 |
+
+On error, the dispatcher returns a negative errno value (e.g. `-EFAULT = -14`). The userland libc wrappers convert negative results to `-1` and store the positive errno in `errno`.
 
 ## System Call Table
 
-```rust
-pub const SYS_EXIT:    u32 = 1;
-pub const SYS_FORK:    u32 = 2;
-pub const SYS_READ:    u32 = 3;
-pub const SYS_WRITE:   u32 = 4;
-pub const SYS_OPEN:    u32 = 5;
-pub const SYS_CLOSE:   u32 = 6;
-pub const SYS_WAITPID: u32 = 7;
-pub const SYS_EXECVE:  u32 = 11;
-pub const SYS_GETPID:  u32 = 20;
-```
+| Number | Name | Arguments |
+|---|---|---|
+| `1` | `SYS_EXIT` | `exit(code)` (Ring 3 only) |
+| `2` | `SYS_FORK` | `fork()` (Ring 3 only) |
+| `3` | `SYS_READ` | `read(fd, buf, count)` |
+| `4` | `SYS_WRITE` | `write(fd, buf, count)` |
+| `5` | `SYS_OPEN` | `open(path, flags)` |
+| `6` | `SYS_CLOSE` | `close(fd)` |
+| `7` | `SYS_WAITPID` | `waitpid(pid, status_ptr, options)` (Ring 3 only) |
+| `11` | `SYS_EXECVE` | `execve(path, argv, envp)` |
+| `12` | `SYS_CHDIR` | `chdir(path)` |
+| `19` | `SYS_LSEEK` | `lseek(fd, offset, whence)` |
+| `20` | `SYS_GETPID` | `getpid()` |
+| `42` | `SYS_PIPE` | `pipe(fds_ptr[2])` |
+| `63` | `SYS_DUP2` | `dup2(oldfd, newfd)` |
+| `106` | `SYS_STAT` | `stat(path, stat_ptr)` |
+| `108` | `SYS_FSTAT` | `fstat(fd, stat_ptr)` |
+| `183` | `SYS_GETCWD` | `getcwd(buf, size)` |
 
-All 9 declared syscalls are implemented (`SYS_EXIT`, `SYS_FORK`, `SYS_READ`, `SYS_WRITE`, `SYS_OPEN`, `SYS_CLOSE`, `SYS_WAITPID`, `SYS_EXECVE`, `SYS_GETPID`); unknown IDs return `-ENOSYS` (`-38`).
-
-`fork`, `waitpid`, and `exit` are gated to Ring 3 (`regs.cs & 3 == 3`); calling them from kernel context returns `-EPERM` (`-1`). See [Userland](userland.md) for full process semantics.
+Unknown syscall numbers return `-ENOSYS` (`-38`).
 
 ## User Pointer Validation
 
-For syscalls invoked from Ring 3 (`is_user = (regs.cs & 3) == 3`), pointers are strictly validated before kernel access:
+For Ring 3 callers (`is_user = (regs.cs & 3) == 3`), all user pointers are validated and translated through the active page directory:
 
-- **Buffer syscalls (`sys_read`, `sys_write`)**: call `vmm::validate_user_buffer(ptr, count, writable)` upfront (returning `-EFAULT` / `-14` on any invalid, unmapped, kernel-space, or read-only-for-write address) and translate each byte via `vmm::translate_user_byte`.
-- **Path strings (`sys_open`, `sys_execve`)**: `read_user_cstr` checks address arithmetic overflow and translates every byte through `vmm::translate_user_byte` when `is_user` is true.
-- **Ring 0 internal calls** (such as the boot-time `int 0x80` smoke test) continue to resolve kernel pointers via `vmm::get_phys_addr`.
-- **`waitpid` status pointer**: `write_user_i32` validates the destination using `vmm::translate_user_byte_in(pd, addr, true)`.
+- **Buffer syscalls** (`read`, `write`, `pipe`, `stat`/`fstat` outputs, `getcwd`): reject null or out-of-range pointers and validate that every covered page maps inside `USER_SPACE_START..USER_SPACE_END` with `PAGE_USER`; write buffers are translated with `writable = true`, which also breaks copy-on-write mappings before kernel writes.
+- **Strings and string arrays** (`open`, `stat`, `chdir`, `execve`): `read_user_cstr` and `read_user_u32` translate byte-by-byte, so strings and pointer arrays may cross page boundaries safely.
+- **Ring 0 internal calls** (such as the boot-time `int 0x80` smoke test) use kernel physical translation via `vmm::get_phys_addr`.
+- **`waitpid` status pointers** are written through the waiting parent's page directory with `translate_user_byte_in(pd, addr, true)`.
 
-### System Call Descriptions
+## System Call Descriptions
 
-#### `sys_exit` (`EAX = 1`)
-- **Arguments**: `EBX`: Exit status code (`int status`).
-- **Behavior**: Terminates the calling Ring 3 task, releases its address space, wakes any parent blocked in `waitpid`, and transitions the task to `Zombie` until reaped.
+### `SYS_EXIT` (`1`)
+Terminates the calling Ring 3 task, closes its file descriptors, releases its address space, wakes a parent blocked in `waitpid`, reparents or reaps its children, and schedules the next ready task. Non-Ring-3 callers get `-EPERM`.
 
-#### `sys_fork` (`EAX = 2`)
-- **Returns**: Child PID in the parent, `0` in the child.
-- **Behavior**: Eagerly clones the caller's user pages into a new page directory and resumes the child with an identical register frame except `EAX = 0`. Returns `-EAGAIN` when the task table is full or `-ENOMEM` on frame allocation failure.
+### `SYS_FORK` (`2`)
+Creates a child from an 8-task pool limit (`-EAGAIN` if full). The address space is cloned with copy-on-write (`vmm::clone_directory_cow`), open file descriptions are shared by reference (`FdTable::fork_clone`), and the task working directory is copied. The child resumes with `EAX = 0`; the parent receives the child pid. Returns `-ENOMEM` on frame allocation failure.
 
-#### `sys_read` (`EAX = 3`)
-- **Arguments**: `EBX`: File descriptor (`int fd`), `ECX`: Destination buffer (`void* buf`), `EDX`: Byte count (`size_t count`).
-- **Behavior**:
-  - `fd == 0` (stdin): Reads from the shell pipe/redirect buffer (`commands::read_pipe_stdin`) if active; otherwise reads PS/2 keyboard input, yielding while waiting and translating validated user pointers.
-  - `fd >= 3`: Reads up to `count` bytes from the open VFS file descriptor at its current offset (`vfs::read_file_offset`), advancing the descriptor offset. Returns `-EBADF` (`-9`) for invalid descriptors and `-EFAULT` (`-14`) for invalid/unmapped/non-writable user buffers.
+### `SYS_READ` (`3`)
+- `ConsoleIn` (stdin): reads from the shell pipe/redirect input buffer when active, otherwise reads PS/2 keyboard input, yielding while waiting. Reads break after a newline or once at least one byte is available.
+- `VfsFile`: rejects write-only descriptors with `-EBADF`; reads at the shared open-file offset (up to 512 bytes per call) and advances it.
+- `PipeRead`: blocks/yields until pipe data arrives or all writers close (`0` = EOF); returns the bytes read.
+- `ConsoleOut`, `PipeWrite`: `-EBADF`.
 
-#### `sys_write` (`EAX = 4`)
-- **Arguments**: `EBX`: File descriptor (`int fd`), `ECX`: Source buffer (`const void* buf`), `EDX`: Byte count (`size_t count`).
-- **Behavior**:
-  - `fd == 1` (stdout) or `fd == 2` (stderr): Validates the buffer for Ring 3 callers (returning `-EFAULT` if invalid). If shell pipeline/redirection capture is active (`vga::write_capture_bytes`), appends output to the capture buffer; otherwise writes to the console and `[Syscall stdout]` serial log.
-  - `fd >= 3`: Writes into the VFS file backing the open descriptor at its current offset and advances the offset. Returns `-EBADF` (`-9`) for invalid descriptors and `-EFAULT` (`-14`) for invalid user buffers.
+### `SYS_WRITE` (`4`)
+- `ConsoleOut` (stdout/stderr): writes to the active shell capture buffer when piped/redirected, otherwise to the VGA console and serial log.
+- `VfsFile`: rejects read-only descriptors; writes at the current offset (`O_APPEND` uses end-of-file) and updates the shared offset.
+- `PipeWrite`: writes into the pipe ring buffer, yielding when full; returns `-EPIPE` if all readers closed.
+- `ConsoleIn`, `PipeRead`: `-EBADF`.
 
-#### `sys_open` (`EAX = 5`)
-- **Arguments**: `EBX`: NUL-terminated VFS path (`const char* path`), `ECX`: Open flags (`O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`).
-- **Behavior**: Safely reads the path string via page translation, creates an empty file if `O_CREAT` is set and missing (returning `-ENOENT` otherwise), and allocates a descriptor in the task's `FdTable`.
+### `SYS_OPEN` (`5`)
+Resolves `path` against the calling task's working directory. Supports `O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`, and `O_APPEND`. Opening a directory fails with `-EISDIR`; missing files fail with `-ENOENT` unless `O_CREAT` is set. Allocates the lowest free descriptor slot and a refcounted open-file description positioned at offset 0.
 
-#### `sys_close` (`EAX = 6`)
-- **Arguments**: `EBX`: File descriptor (`int fd`).
-- **Behavior**: Closes an open descriptor in the current task's `FdTable`.
+### `SYS_CLOSE` (`6`)
+Closes a descriptor in the current task's table. The shared open-file description and any pipe end are released only when the last reference is closed.
 
-#### `sys_waitpid` (`EAX = 7`)
-- **Arguments**: `EBX`: Child PID or `-1` for any child, `ECX`: Status pointer (`int* status`).
-- **Behavior**: Reaps an exited child and returns its PID, or blocks until a matching child exits. Returns `-ECHILD` (`-10`) when no matching child exists.
+### `SYS_WAITPID` (`7`)
+With `pid == -1`, matches any child; otherwise matches the given child pid. Reaps an already-exited (`Zombie`) child, writes its exit code into the user status pointer, and returns the child pid. If matching children exist but none has exited, the caller blocks until one exits. If no matching child exists, returns `-ECHILD`.
 
-#### `sys_execve` (`EAX = 11`)
-- **Arguments**: `EBX`: NUL-terminated path (`const char* path`); `ECX`/`EDX`: `argv`/`envp` (accepted, unused).
-- **Behavior**: Reads the path safely across active page tables, loads an ELF32 binary from VFS, replaces the caller's address space and register frame, and jumps to the new entry point. Returns `-EFAULT` (`-14`), `-ENOENT` (`-2`), or `-ENOEXEC` (`-8`) on error.
+### `SYS_EXECVE` (`11`)
+Reads the path, `argv`, and `envp` from user memory (argv/envp may be null/empty), loads the ELF32 image from VFS, builds a fresh address space and user stack containing `[argc][argv ptrs...][NULL][envp ptrs...][NULL]` plus NUL-terminated strings, switches page directories, and rewrites the in-flight register frame to enter the new image at Ring 3 with `EAX = 0`. File descriptors and the working directory are preserved. Returns `-ENOENT`, `-ENOEXEC`, `-EFAULT`, `-E2BIG`, or `-ENOMEM` on failure.
 
-#### `sys_getpid` (`EAX = 20`)
-- **Returns**: PID of the scheduler's current task.
+### `SYS_CHDIR` (`12`)
+Resolves the path against the task working directory, verifies the target directory exists, and updates the per-task `cwd` buffer (`PATH_MAX = 128` bytes). Does not change the VFS global shell cwd for other tasks.
 
-## Trap Gate Setup (`syscall::init`)
+### `SYS_LSEEK` (`19`)
+For `VfsFile` descriptors, sets the shared open-file offset to `SEEK_SET` (0), `SEEK_CUR` (current offset + offset), or `SEEK_END` (file size + offset). Rejects negative or overflowing offsets with `-EINVAL`, invalid `whence` with `-EINVAL`, non-file descriptors with `-ESPIPE`, and invalid descriptors with `-EBADF`.
+
+### `SYS_GETPID` (`20`)
+Returns the current task pid.
+
+### `SYS_PIPE` (`42`)
+Allocates a 1024-byte pipe and two descriptors (read end and write end), writes both `i32` descriptors into the user array, and returns `0`. Pipe reads see EOF when all write ends close; writes fail with `-EPIPE` when all read ends close. Pipes are refcounted through the open-file table, so they survive `fork`, `dup2`, and descriptor inheritance.
+
+### `SYS_DUP2` (`63`)
+Duplicates `oldfd` onto `newfd`, returning `newfd`. Both descriptors share the same open-file description (including offset and flags). If `newfd` was open it is closed first; `oldfd == newfd` is a no-op if valid. Returns `-EBADF` for invalid descriptors.
+
+### `SYS_STAT` (`106`) / `SYS_FSTAT` (`108`)
+Fill a 24-byte `Stat` structure:
 
 ```rust
-pub fn init() {
-    unsafe {
-        isr_register_handler(128, syscall_dispatcher);
-    }
+#[repr(C)]
+pub struct Stat {
+    pub st_type: u32,     // ST_TYPE_FILE=1, DIR=2, CHAR=3, FIFO=4
+    pub st_size: u32,     // file size or pipe buffered byte count
+    pub st_mode: u32,     // 0o644 file, 0o755 dir, 0o600 char/fifo
+    pub st_fd: u32,       // descriptor for fstat, 0 for stat
+    pub st_offset: u32,   // open-file offset for fstat, 0 for stat
+    pub st_reserved: u32,
 }
 ```
 
-The IDT sets vector 128 with privilege level DPL=3 (`0xEE`), allowing Ring 3 user tasks to invoke `int 0x80` without raising a General Protection Fault (`#GP`).
+`stat` resolves relative paths against the calling task's cwd. `fstat` reports console descriptors as `ST_TYPE_CHAR`, pipes as `ST_TYPE_FIFO` with current buffered length, and VFS files with `st_size` and shared `st_offset`.
+
+### `SYS_GETCWD` (`183`)
+Writes the NUL-terminated task cwd into `buf` and returns the number of bytes written including the NUL terminator. If `size` is too small, returns `-ERANGE` without writing.
+
+## Trap Gate Setup
+
+`syscall::init()` registers `syscall_dispatcher` on vector 128. The IDT entry uses a DPL=3 interrupt gate so Ring 3 can execute `int 0x80` without a `#GP`; ISR/IRQ stubs align the kernel stack to 16 bytes before calling into Rust to satisfy the compiler ABI.

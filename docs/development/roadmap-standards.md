@@ -32,12 +32,12 @@ The repository is divided into focused directories to separate responsibilities:
 | **`kernel/`** | Active. Kernel initialization (`kmain.c`) and C-to-Rust calling trampolines. |
 | **`rust/`** | Active. Core Rust kernel (PMM, Heap, VMM Paging, Syscalls, VFS, Network Stack, Shell, Editor). |
 | **`drivers/`** | Planned. Modular driver plugins built on top of HAL (sound, USB, AHCI). |
-| **`libc/`** | Planned. Freestanding C runtime library and syscall wrappers for Ring 3 user programs. |
-| **`userland/`** | Planned. Standalone user applications and services executing outside supervisor mode. |
+| **`libc/`** | Active. Freestanding C runtime, crt0, string/stdio helpers, and syscall wrappers for Ring 3 user programs. |
+| **`userland/`** | Active. ELF32 user programs, libc demo self-test, and NyxC examples executing in Ring 3. |
 | **`fs/`** | Planned. Persistent block storage filesystem drivers (ext2, FAT32). |
 | **`include/`** | Planned. Shared header files exposed to drivers and userland. |
 | **`tests/`** | Active, partial. Host-run line editor and VFS tests; automated integration and emulator validation remain future work. |
-| **`tools/`** | Planned. Disk image packaging, asset generators, and development utilities. |
+| **`tools/`** | Active. Initrd generation, image packaging, and development utilities. |
 | **`config/`** | Target architecture and build configuration files. |
 
 ---
@@ -45,15 +45,13 @@ The repository is divided into focused directories to separate responsibilities:
 ## Architectural Roadmap
 
 ### Phase 1: Preemptive Multitasking & Scheduler
-**Status: Prototype implemented.** `rust/src/process.rs` has a fixed-size task table, Ready/Running/Blocked states, a five-tick round-robin quantum, sleep/wakeup, and IRQ-frame switching. It starts demo kernel tasks. Per-process page directories, Zombie state, resource cleanup, and production worker threads remain future work. See [Processes, Scheduling, and Ring 3](../kernel/processes.md).
+**Status: Implemented prototype.** `rust/src/process.rs` has a fixed-size task table, Ready/Running/Blocked/Zombie states, a five-tick round-robin quantum, sleep/wakeup, per-task kernel stacks, IRQ-frame switching, resource cleanup, and reaping. Signals, priorities, and production worker threads remain future work. See [Processes, Scheduling, and Ring 3](../kernel/processes.md).
 
 ### Phase 2: Ring 3 Userland Process Isolation
-**Status: Privilege-transition demo implemented; process isolation incomplete.** The TSS, user selectors, DPL 3 syscall gate, and one Ring 3 demo task are present. The TSS still uses a fixed initial kernel stack, tasks share one page directory, and syscall pointers are not validated. Per-task `esp0`, isolated address spaces, and a complete syscall ABI remain future work.
+**Status: Core isolation implemented.** Tasks have private page directories with COW fork, per-task `esp0` kernel stacks, per-process FDs/cwd, validated syscall pointers, `fork`/`execve`/`waitpid`/`exit`, pipes/dup2, stat/lseek/getcwd/chdir, and a shared open-file description table. A complete POSIX surface (signals, mmap/brk, threads, terminal layer) remains future work. See [Userland](../kernel/userland.md).
 
 ### Phase 3: ELF Binary Executable Loader
-- Parse 32-bit ELF headers and program headers (`PT_LOAD`).
-- Map ELF segments into user address space with appropriate page permissions (Executable vs Writable).
-- Jump to the ELF entry point in Ring 3 via an `iret` frame.
+**Status: Implemented.** `rust/src/elf.rs` parses ELF32 i386 `PT_LOAD` segments, maps them into per-process address spaces, builds argv/envp stack blocks, and enters Ring 3 via `iret` through `fork`/`execve`.
 
 ### Phase 4: Persistent Block Storage & Filesystems
 - Implement ATA/IDE PIO and AHCI disk controllers.

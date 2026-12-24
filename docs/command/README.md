@@ -540,16 +540,16 @@ Hello from NyxC on NyxaraOS!
 ### `run`
 
 ```text
-run <program>
+run <program> [args...]
 ```
 
-Mengeksekusi file binary ELF userland dari direktori `/bin/` dengan verbose status PID dan exit code.
+Mengeksekusi file binary ELF userland dari direktori `/bin/` (atau path eksplisit) dengan argumen dan environment shell saat ini sebagai `argv`/`envp`, serta verbose status PID dan exit code.
 
 Contoh:
 
 ```text
 nyxara / > run hello
-Started 'hello' (pid 1), waiting for exit...
+Started 'hello' (pid 2), waiting for exit...
 Hello from NyxC on NyxaraOS!
 'hello' finished with exit code 0.
 ```
