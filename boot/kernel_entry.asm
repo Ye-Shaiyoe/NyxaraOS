@@ -212,9 +212,12 @@ isr_common_stub:
     mov fs, ax
     mov gs, ax
 
-    push esp                    ; Pass pointer ke struct registers_t ke fungsi C
+    mov ebx, esp
+    and esp, 0xFFFFFFF0
+    sub esp, 12
+    push ebx                    ; Pass pointer ke struct registers_t ke fungsi C
     call isr_handler
-    add esp, 4                  ; Cleanup pointer argument
+    mov esp, ebx
 
     pop eax                     ; Restore original data segment
     mov ds, ax
@@ -267,9 +270,12 @@ irq_common_stub:
     mov fs, ax
     mov gs, ax
 
-    push esp
+    mov ebx, esp
+    and esp, 0xFFFFFFF0
+    sub esp, 12
+    push ebx
     call irq_handler
-    add esp, 4
+    mov esp, ebx
     mov edx, [irq_switch_stack]
     test edx, edx
     jz .use_saved_frame
