@@ -9,6 +9,7 @@ use crate::shell_lang::{
 };
 use crate::vga::{self, Color};
 use crate::{logln, print, print_colored, println};
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
@@ -37,6 +38,7 @@ where
 
 pub fn init_shell() {
     let cwd = crate::vfs::current_dir();
+    crate::process::set_current_cwd(&cwd);
     with_shell_state(|state| {
         state.set_env("PWD", &cwd);
     });
@@ -59,6 +61,15 @@ pub fn set_env(key: &str, val: &str) {
 
 pub fn env_names() -> Vec<String> {
     with_shell_state(|state| state.env_entries().map(|(k, _)| k.clone()).collect())
+}
+
+pub fn env_strings() -> Vec<String> {
+    with_shell_state(|state| {
+        state
+            .env_entries()
+            .map(|(k, v)| format!("{}={}", k, v))
+            .collect()
+    })
 }
 
 pub fn alias_names() -> Vec<String> {
@@ -302,7 +313,7 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
             sys::cmd_reboot();
             0
         }
-        "run" => sys::cmd_run(args),
+        "run" => sys::cmd_run(argv),
         "sleep" => sys::cmd_sleep(args),
         "date" => {
             sys::cmd_date();
@@ -436,7 +447,9 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
         "hello" => sys::run_elf_binary("hello", false),
         _ => {
             if sys::resolve_binary(command).is_some() {
-                sys::run_elf_binary(command, false)
+                let argv: Vec<String> = slice.to_vec();
+                let envp = env_strings();
+                sys::run_elf_binary_args(&argv, &envp, false)
             } else {
                 print_colored!(Color::LightRed, Color::Black, "Error: ");
                 println!(
