@@ -12,6 +12,7 @@ pub const PAGE_WRITETHROUGH: u32 = 1 << 3; // 1 = Write-through caching
 pub const PAGE_NOCACHE: u32 = 1 << 4; // 1 = Cache disabled
 pub const PAGE_ACCESSED: u32 = 1 << 5; // 1 = CPU has accessed this page
 pub const PAGE_DIRTY: u32 = 1 << 6; // 1 = CPU has written to this page
+pub const PAGE_COW: u32 = 1 << 9; // Software bit: page is shared copy-on-write
 pub const PAGE_FRAME_MASK: u32 = 0xFFFFF000; // Physical frame address (4KB aligned)
 
 pub const PAGE_SIZE: usize = 4096;
@@ -86,6 +87,7 @@ pub const LFB_PHYS_BASE: usize = 0xFD000000;
 
 static mut PAGING_ENABLED: bool = false;
 static mut DEMAND_PAGE_FAULTS: usize = 0;
+static mut COW_PAGE_FAULTS: usize = 0;
 static mut TOTAL_MAPPED_PAGES: usize = 0;
 
 // ------------------------------------------------------------------------------
@@ -341,8 +343,46 @@ pub fn get_phys_addr_in(pd_phys: usize, virt_addr: usize) -> Option<usize> {
     }
 }
 
+/// Break a copy-on-write mapping for `page_virt` in `pd_phys` by copying the
+/// shared frame into a private writable frame.
+fn cow_break_page_in(pd_phys: usize, page_virt: usize) -> bool {
+    unsafe {
+        let pd_idx = (page_virt >> 22) & 0x3FF;
+        let pt_idx = (page_virt >> 12) & 0x3FF;
+        let pd = &mut *(pd_phys as *mut PageDirectory);
+        let pde = pd.entries[pd_idx];
+        if (pde & PAGE_PRESENT) == 0 || (pde & PAGE_USER) == 0 {
+            return false;
+        }
+        let pt_phys = (pde & PAGE_FRAME_MASK) as usize;
+        let pt = &mut *(pt_phys as *mut PageTable);
+        let pte = pt.entries[pt_idx];
+        if (pte & PAGE_PRESENT) == 0 || (pte & PAGE_USER) == 0 || (pte & PAGE_COW) == 0 {
+            return false;
+        }
+        let old_frame = (pte & PAGE_FRAME_MASK) as usize;
+        let Some(new_frame) = crate::pmm::alloc_frame() else {
+            return false;
+        };
+        core::ptr::copy_nonoverlapping(
+            old_frame as *const u8,
+            new_frame as *mut u8,
+            PAGE_SIZE,
+        );
+        let flags = ((pte & 0xFFF) | PAGE_WRITABLE | PAGE_PRESENT) & !PAGE_COW;
+        pt.entries[pt_idx] = (new_frame as u32 & PAGE_FRAME_MASK) | (flags & 0xFFF);
+        crate::pmm::free_frame(old_frame);
+        if pd_phys == ACTIVE_PD {
+            invalidate_tlb(page_virt);
+        }
+        let _ = &mut *pd;
+        true
+    }
+}
+
 /// Translate a Ring 3 user virtual address to physical address in the given page directory.
 /// Enforces `USER_SPACE_START..USER_SPACE_END`, `PAGE_PRESENT`, `PAGE_USER`, and optionally `PAGE_WRITABLE`.
+/// Writable translations transparently break copy-on-write mappings.
 pub fn translate_user_byte_in(pd_phys: usize, virt_addr: usize, writable: bool) -> Option<usize> {
     if virt_addr < USER_SPACE_START || virt_addr >= USER_SPACE_END {
         return None;
@@ -352,7 +392,7 @@ pub fn translate_user_byte_in(pd_phys: usize, virt_addr: usize, writable: bool) 
         let pt_idx = (virt_addr >> 12) & 0x3FF;
         let offset = virt_addr & (PAGE_SIZE - 1);
 
-        let pd = directory_at(pd_phys);
+        let pd = &*(pd_phys as *const PageDirectory);
         let pde = pd.entries[pd_idx];
         if (pde & PAGE_PRESENT) == 0 || (pde & PAGE_USER) == 0 {
             return None;
@@ -361,12 +401,22 @@ pub fn translate_user_byte_in(pd_phys: usize, virt_addr: usize, writable: bool) 
         let pt_phys = (pde & PAGE_FRAME_MASK) as usize;
         let pt = &*(pt_phys as *const PageTable);
 
-        let pte = pt.entries[pt_idx];
+        let mut pte = pt.entries[pt_idx];
         if (pte & PAGE_PRESENT) == 0 || (pte & PAGE_USER) == 0 {
             return None;
         }
         if writable && (pte & PAGE_WRITABLE) == 0 {
-            return None;
+            if (pte & PAGE_COW) == 0 {
+                return None;
+            }
+            if !cow_break_page_in(pd_phys, virt_addr & !(PAGE_SIZE - 1)) {
+                return None;
+            }
+            let pt = &*(pt_phys as *const PageTable);
+            pte = pt.entries[pt_idx];
+            if (pte & PAGE_WRITABLE) == 0 {
+                return None;
+            }
         }
 
         let frame = (pte & PAGE_FRAME_MASK) as usize;
@@ -440,45 +490,81 @@ pub fn clone_kernel_directory() -> Option<usize> {
     Some(frame)
 }
 
-/// Full copy of a directory: kernel mappings shared, user pages duplicated.
-pub fn clone_directory_full(src_pd: usize) -> Option<usize> {
+/// Copy-on-write fork of a directory: kernel mappings are shared, user pages
+/// are shared read-only with `PAGE_COW` and both sides' writable PTE bits cleared.
+pub fn clone_directory_cow(src_pd: usize) -> Option<usize> {
     let frame = crate::pmm::alloc_frame()?;
     unsafe {
         let src = directory_at(src_pd);
         let dst = directory_at(frame);
         let lfb_idx = LFB_PD_INDEX;
         for i in 0..ENTRIES_PER_TABLE {
-            let pde = src.entries[i];
             let kernel_entry = i < USER_PD_START || i >= DEMAND_PD_INDEX || i == lfb_idx;
-            if kernel_entry || (pde & PAGE_PRESENT) == 0 {
-                dst.entries[i] = pde;
+            if kernel_entry {
+                dst.entries[i] = src.entries[i];
+            } else {
+                dst.entries[i] = 0;
+            }
+        }
+
+        for i in USER_PD_START..DEMAND_PD_INDEX {
+            if i == lfb_idx {
+                continue;
+            }
+            let pde = src.entries[i];
+            if (pde & PAGE_PRESENT) == 0 {
                 continue;
             }
 
             let new_table = match crate::pmm::alloc_frame() {
                 Some(f) => f,
-                None => return None,
+                None => {
+                    free_user_space(frame);
+                    crate::pmm::free_frame(frame);
+                    return None;
+                }
             };
             core::ptr::write_bytes(new_table as *mut u8, 0, PAGE_SIZE);
             let src_table = &*((pde & PAGE_FRAME_MASK) as usize as *const PageTable);
-            let new_pt = directory_at(new_table);
+            let new_pt = &mut *(new_table as *mut PageTable);
+            dst.entries[i] = (new_table as u32) | (pde & 0xFFF);
+
             for j in 0..ENTRIES_PER_TABLE {
                 let pte = src_table.entries[j];
                 if (pte & PAGE_PRESENT) == 0 {
                     continue;
                 }
-                let data_frame = match crate::pmm::alloc_frame() {
-                    Some(f) => f,
-                    None => return None,
-                };
-                core::ptr::copy_nonoverlapping(
-                    (pte & PAGE_FRAME_MASK) as usize as *const u8,
-                    data_frame as *mut u8,
-                    PAGE_SIZE,
-                );
-                new_pt.entries[j] = (data_frame as u32) | (pte & 0xFFF);
+                let shared_frame = (pte & PAGE_FRAME_MASK) as usize;
+                crate::pmm::retain_frame(shared_frame);
+                if (pte & PAGE_WRITABLE) != 0 {
+                    new_pt.entries[j] = (pte & !PAGE_WRITABLE) | PAGE_COW;
+                } else {
+                    new_pt.entries[j] = pte;
+                }
             }
-            dst.entries[i] = (new_table as u32) | (pde & 0xFFF);
+        }
+
+        for i in USER_PD_START..DEMAND_PD_INDEX {
+            if i == lfb_idx {
+                continue;
+            }
+            let pde = src.entries[i];
+            if (pde & PAGE_PRESENT) == 0 {
+                continue;
+            }
+            let table = &mut *((pde & PAGE_FRAME_MASK) as usize as *mut PageTable);
+            for pte in table.entries.iter_mut() {
+                let value = *pte;
+                if (value & PAGE_PRESENT) != 0
+                    && (value & PAGE_WRITABLE) != 0
+                    && (value & PAGE_USER) != 0
+                {
+                    *pte = (value & !PAGE_WRITABLE) | PAGE_COW;
+                }
+            }
+        }
+        if ACTIVE_PD == src_pd {
+            load_cr3(ACTIVE_PD);
         }
     }
     Some(frame)
@@ -518,6 +604,10 @@ pub fn demand_page_fault_count() -> usize {
     unsafe { DEMAND_PAGE_FAULTS }
 }
 
+pub fn cow_fault_count() -> usize {
+    unsafe { COW_PAGE_FAULTS }
+}
+
 // ------------------------------------------------------------------------------
 // ISR 14: Page Fault Exception Handler & Demand Paging Engine
 // ------------------------------------------------------------------------------
@@ -555,6 +645,29 @@ extern "C" fn page_fault_handler(regs: &mut Registers) {
                 );
                 return; // Return to retry instruction with newly mapped memory
             }
+        }
+    }
+
+    // --------------------------------------------------------------------------
+    // Copy-on-Write Write Fault on a Shared User Page
+    // --------------------------------------------------------------------------
+    if present
+        && write
+        && user
+        && fault_addr >= USER_SPACE_START
+        && fault_addr < USER_SPACE_END
+    {
+        let page = fault_addr & !(PAGE_SIZE - 1);
+        if cow_break_page_in(active_directory(), page) {
+            unsafe {
+                COW_PAGE_FAULTS += 1;
+            }
+            crate::logln!(
+                "[VMM] COW page broken: virt 0x{:08X} (Total: {})",
+                page,
+                unsafe { COW_PAGE_FAULTS }
+            );
+            return;
         }
     }
 
