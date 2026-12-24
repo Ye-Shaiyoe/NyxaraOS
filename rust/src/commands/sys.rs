@@ -47,9 +47,11 @@ pub fn print_padded2(val: u32, pad: bool) {
 }
 
 pub fn resolve_binary(name: &str) -> Option<(alloc::string::String, alloc::vec::Vec<u8>)> {
+    let cwd = crate::process::current_cwd();
     if name.contains('/') {
-        let data = crate::vfs::read_file(name)?;
-        return Some((format!("{}", name), data));
+        let path = crate::vfs::resolve_path(&cwd, name)?;
+        let data = crate::vfs::read_file(&path)?;
+        return Some((path, data));
     }
 
     let path_env = crate::commands::get_env("PATH").unwrap_or("/bin");
@@ -62,14 +64,20 @@ pub fn resolve_binary(name: &str) -> Option<(alloc::string::String, alloc::vec::
         } else {
             format!("{}/{}", dir.trim_end_matches('/'), name)
         };
-        if let Some(data) = crate::vfs::read_file(&candidate) {
-            return Some((candidate, data));
+        let Some(path) = crate::vfs::resolve_path(&cwd, &candidate) else {
+            continue;
+        };
+        if let Some(data) = crate::vfs::read_file(&path) {
+            return Some((path, data));
         }
     }
     None
 }
 
-pub fn run_elf_binary(name: &str, verbose: bool) -> i32 {
+pub fn run_elf_binary_args(argv: &[String], envp: &[String], verbose: bool) -> i32 {
+    let Some(name) = argv.first() else {
+        return 1;
+    };
     let Some((path, image)) = resolve_binary(name) else {
         if verbose {
             print_colored!(Color::LightRed, Color::Black, "Error: ");
@@ -78,7 +86,7 @@ pub fn run_elf_binary(name: &str, verbose: bool) -> i32 {
         return 127;
     };
 
-    match crate::process::spawn_elf(&image, name) {
+    match crate::process::spawn_elf_args(&image, name, argv, envp) {
         Ok(pid) => {
             if verbose {
                 println!(
@@ -100,13 +108,18 @@ pub fn run_elf_binary(name: &str, verbose: bool) -> i32 {
     }
 }
 
-pub fn cmd_run(args: &str) -> i32 {
-    let name = args.trim();
-    if name.is_empty() {
-        println!("Usage: run <program>  (programs live in $PATH)");
+pub fn run_elf_binary(name: &str, verbose: bool) -> i32 {
+    let argv = [alloc::string::String::from(name)];
+    run_elf_binary_args(&argv, &crate::commands::env_strings(), verbose)
+}
+
+pub fn cmd_run(args: &[String]) -> i32 {
+    if args.is_empty() {
+        println!("Usage: run <program> [args...]  (programs live in $PATH)");
         return 1;
     }
-    run_elf_binary(name, true)
+    let envp = crate::commands::env_strings();
+    run_elf_binary_args(args, &envp, true)
 }
 
 pub fn cmd_sleep(args: &str) -> i32 {
