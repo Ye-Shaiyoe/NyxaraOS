@@ -36,10 +36,14 @@ nyx_files = sorted(set(nyx_files))
 
 programs = []
 
-# Keep forktest if available
+# Keep forktest and libc demo if available
 forktest_elf = os.path.join(BUILD_DIR, "forktest.elf")
 if os.path.exists(forktest_elf):
     programs.append(("forktest", "../../build/forktest.elf"))
+
+demo_elf = os.path.join(BUILD_DIR, "demo.elf")
+if os.path.exists(demo_elf):
+    programs.append(("demo", "../../build/demo.elf"))
 
 # 3. Compile each .nyx file into build/<progname>.elf
 for nyx_path in nyx_files:
