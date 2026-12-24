@@ -19,6 +19,7 @@ HAL_DIR   := hal
 KERN_DIR  := kernel
 RUST_DIR  := rust
 USER_DIR  := userland
+LIBC_DIR  := libc
 
 # Target Files
 OS_IMAGE   := nyxara.img
@@ -27,13 +28,23 @@ BOOT_BIN   := $(BUILD_DIR)/boot.bin
 KERNEL_BIN := $(BUILD_DIR)/kernel.bin
 KERNEL_ELF := $(BUILD_DIR)/kernel.elf
 RUST_LIB   := $(BUILD_DIR)/libnyxara_rust.a
-USER_ELFS  := $(BUILD_DIR)/forktest.elf
+USER_ELFS  := $(BUILD_DIR)/forktest.elf $(BUILD_DIR)/demo.elf
+LIBC_HEADERS := $(shell find $(LIBC_DIR)/include -name '*.h')
+LIBC_OBJS := $(BUILD_DIR)/libc_crt0.o \
+             $(BUILD_DIR)/libc_crt0_c.o \
+             $(BUILD_DIR)/libc_syscall.o \
+             $(BUILD_DIR)/libc_string.o \
+             $(BUILD_DIR)/libc_stdio.o
 
 # Flags
 ASM_FLAGS  := -f elf32
 C_FLAGS    := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
               -fno-stack-protector -fno-builtin -nostdlib -nostdinc \
               -Wall -Wextra -O2 -I$(HAL_DIR) -c
+USER_CFLAGS := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
+               -fno-stack-protector -fno-builtin -fno-asynchronous-unwind-tables \
+               -fno-unwind-tables -nostdlib -nostdinc -Wall -Wextra -O2 \
+               -I$(LIBC_DIR)/include -c
 RUST_TARGET:= i686-unknown-linux-gnu
 RUST_FLAGS := --target $(RUST_TARGET) --crate-type staticlib -C panic=abort \
               -C relocation-model=static -C opt-level=2 \
@@ -154,9 +165,30 @@ $(BUILD_DIR)/forktest.elf: $(USER_DIR)/forktest.asm $(USER_DIR)/user.ld | $(BUIL
 	$(ASM) -f elf32 $< -o $(BUILD_DIR)/forktest.o
 	$(LD) -m elf_i386 -T $(USER_DIR)/user.ld -nostdlib -o $@ $(BUILD_DIR)/forktest.o
 
+$(BUILD_DIR)/libc_crt0.o: $(LIBC_DIR)/crt0.asm | $(BUILD_DIR)
+	$(ASM) $(ASM_FLAGS) $< -o $@
+
+$(BUILD_DIR)/libc_crt0_c.o: $(LIBC_DIR)/crt0.c $(LIBC_HEADERS) | $(BUILD_DIR)
+	$(CC) $(USER_CFLAGS) $< -o $@
+
+$(BUILD_DIR)/libc_syscall.o: $(LIBC_DIR)/syscall.c $(LIBC_HEADERS) | $(BUILD_DIR)
+	$(CC) $(USER_CFLAGS) $< -o $@
+
+$(BUILD_DIR)/libc_string.o: $(LIBC_DIR)/string.c $(LIBC_HEADERS) | $(BUILD_DIR)
+	$(CC) $(USER_CFLAGS) $< -o $@
+
+$(BUILD_DIR)/libc_stdio.o: $(LIBC_DIR)/stdio.c $(LIBC_HEADERS) | $(BUILD_DIR)
+	$(CC) $(USER_CFLAGS) $< -o $@
+
+$(BUILD_DIR)/demo.o: $(USER_DIR)/demo.c $(LIBC_HEADERS) | $(BUILD_DIR)
+	$(CC) $(USER_CFLAGS) $< -o $@
+
+$(BUILD_DIR)/demo.elf: $(LIBC_OBJS) $(BUILD_DIR)/demo.o $(USER_DIR)/user.ld | $(BUILD_DIR)
+	$(LD) -m elf_i386 -T $(USER_DIR)/user.ld -nostdlib -o $@ $(LIBC_OBJS) $(BUILD_DIR)/demo.o
+
 # Automatically compile all .nyx files and generate initrd.rs
 .PHONY: generate-initrd
-generate-initrd: $(BUILD_DIR)/forktest.elf | $(BUILD_DIR)
+generate-initrd: $(BUILD_DIR)/forktest.elf $(BUILD_DIR)/demo.elf | $(BUILD_DIR)
 	python3 tools/generate_initrd.py
 
 # 6. Build Rust Static Library
