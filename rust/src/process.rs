@@ -15,9 +15,13 @@ const KERNEL_STACK_TOP: u32 = 0x00140000;
 const USER_CODE_SELECTOR: u32 = 0x1B;
 const USER_DATA_SELECTOR: u32 = 0x23;
 const EPERM: i32 = -1;
+const E2BIG: i32 = -7;
 const ENOMEM: i32 = -12;
 const EAGAIN: i32 = -11;
 const ECHILD: i32 = -10;
+const EFAULT: i32 = -14;
+const USER_STACK_LOW: usize = USER_STACK_TOP - USER_STACK_PAGES * PAGE_SIZE;
+const MAX_STACK_STRINGS: usize = 32;
 
 #[derive(Copy, Clone, PartialEq)]
 pub enum TaskState {
@@ -44,6 +48,33 @@ struct Task {
     woken: i32,
     exit_code: i32,
     fds: crate::fd::FdTable,
+    cwd: [u8; crate::fd::PATH_MAX],
+}
+
+const fn empty_cwd() -> [u8; crate::fd::PATH_MAX] {
+    let mut cwd = [0u8; crate::fd::PATH_MAX];
+    cwd[0] = b'/';
+    cwd
+}
+
+fn encode_cwd(path: &str) -> [u8; crate::fd::PATH_MAX] {
+    let mut out = [0u8; crate::fd::PATH_MAX];
+    let bytes = path.as_bytes();
+    let len = bytes.len().min(crate::fd::PATH_MAX - 1);
+    out[..len].copy_from_slice(&bytes[..len]);
+    if len == 0 {
+        out[0] = b'/';
+    }
+    out
+}
+
+fn cwd_str(cwd: &[u8; crate::fd::PATH_MAX]) -> &str {
+    let len = cwd.iter().position(|&b| b == 0).unwrap_or(cwd.len());
+    if len == 0 {
+        "/"
+    } else {
+        core::str::from_utf8(&cwd[..len]).unwrap_or("/")
+    }
 }
 
 impl Task {
@@ -63,6 +94,7 @@ impl Task {
             woken: 0,
             exit_code: 0,
             fds: crate::fd::FdTable::new(),
+            cwd: empty_cwd(),
         }
     }
 }
@@ -154,11 +186,16 @@ fn free_slot() -> Option<usize> {
 }
 
 pub fn init() {
+    let mut shell_fds = crate::fd::FdTable::new();
+    if shell_fds.init_stdio().is_err() {
+        crate::logln!("[Scheduler] Failed to allocate shell stdio descriptors.");
+    }
     with_irq_disabled(|| unsafe {
         TASKS[0] = Task {
             pid: NEXT_PID,
             state: TaskState::Running,
             name: name_bytes("shell"),
+            fds: shell_fds,
             ..Task::empty()
         };
         NEXT_PID += 1;
@@ -172,7 +209,7 @@ pub fn init() {
     );
 }
 
-fn build_user_frame(slot: usize, eip: usize) -> *mut Registers {
+fn build_user_frame(slot: usize, eip: usize, useresp: usize) -> *mut Registers {
     let stack_top = get_stack_top(slot);
     let frame =
         (stack_top & !0xF).wrapping_sub(core::mem::size_of::<Registers>()) as *mut Registers;
@@ -182,7 +219,7 @@ fn build_user_frame(slot: usize, eip: usize) -> *mut Registers {
         (*frame).eip = eip as u32;
         (*frame).cs = USER_CODE_SELECTOR;
         (*frame).eflags = 0x202;
-        (*frame).useresp = (USER_STACK_TOP - 64) as u32;
+        (*frame).useresp = useresp as u32;
         (*frame).ss = USER_DATA_SELECTOR;
     }
     frame
@@ -194,6 +231,8 @@ fn register_task(
     page_dir: usize,
     frame: *mut Registers,
     name: &[u8; 16],
+    fds: crate::fd::FdTable,
+    cwd: [u8; crate::fd::PATH_MAX],
 ) -> u32 {
     with_irq_disabled(|| unsafe {
         let pid = NEXT_PID;
@@ -206,6 +245,8 @@ fn register_task(
             stack_top: get_stack_top(slot) as u32,
             page_dir: page_dir as u32,
             name: *name,
+            fds,
+            cwd,
             ..Task::empty()
         };
         pid
@@ -214,6 +255,17 @@ fn register_task(
 
 /// Start a new Ring 3 task from an ELF32 image in its own address space.
 pub fn spawn_elf(image: &[u8], name: &str) -> Result<u32, i32> {
+    let argv = [alloc::string::String::from(name)];
+    spawn_elf_args(image, name, &argv, &[])
+}
+
+/// Spawn with explicit argv/envp placed on the new user stack.
+pub fn spawn_elf_args(
+    image: &[u8],
+    name: &str,
+    argv: &[alloc::string::String],
+    envp: &[alloc::string::String],
+) -> Result<u32, i32> {
     let slot = match free_slot() {
         Some(slot) => slot,
         None => return Err(EAGAIN),
@@ -222,16 +274,23 @@ pub fn spawn_elf(image: &[u8], name: &str) -> Result<u32, i32> {
         Some(pd) => pd,
         None => return Err(ENOMEM),
     };
-    let entry = match prepare_address_space(pd, image) {
-        Ok(entry) => entry,
+    let (entry, useresp) = match prepare_address_space(pd, image, argv, envp) {
+        Ok(pair) => pair,
         Err(err) => {
             destroy_address_space(pd);
             return Err(err);
         }
     };
 
-    let frame = build_user_frame(slot, entry);
-    let pid = register_task(slot, 0, pd, frame, &name_bytes(name));
+    let mut fds = crate::fd::FdTable::new();
+    if let Err(err) = fds.init_stdio() {
+        destroy_address_space(pd);
+        return Err(err);
+    }
+    let cwd = with_irq_disabled(|| unsafe { TASKS[CURRENT].cwd });
+
+    let frame = build_user_frame(slot, entry, useresp);
+    let pid = register_task(slot, 0, pd, frame, &name_bytes(name), fds, cwd);
     crate::logln!(
         "[Process] Spawned '{}' in ring 3 (pid={}, pd=0x{:08X}).",
         name,
@@ -337,7 +396,87 @@ unsafe fn spawn_user_demo() -> u32 {
     pid
 }
 
-fn prepare_address_space(pd: usize, image: &[u8]) -> Result<usize, i32> {
+unsafe fn write_user_bytes_at(pd: usize, addr: usize, bytes: &[u8]) -> Result<(), i32> {
+    for (i, &byte) in bytes.iter().enumerate() {
+        let phys = crate::vmm::translate_user_byte_in(pd, addr + i, true).ok_or(EFAULT)?;
+        (phys as *mut u8).write_volatile(byte);
+    }
+    Ok(())
+}
+
+unsafe fn write_user_u32_at(pd: usize, addr: usize, value: u32) -> Result<(), i32> {
+    write_user_bytes_at(pd, addr, &value.to_le_bytes())
+}
+
+fn push_stack_string(pd: usize, sp: &mut usize, text: &str) -> Result<u32, i32> {
+    let bytes = text.as_bytes();
+    let need = bytes.len() + 1;
+    if bytes.len() > 2048 || *sp < USER_STACK_LOW + need {
+        return Err(E2BIG);
+    }
+    *sp -= need;
+    unsafe {
+        write_user_bytes_at(pd, *sp, bytes)?;
+        write_user_bytes_at(pd, *sp + bytes.len(), &[0])?;
+    }
+    Ok(*sp as u32)
+}
+
+/// Lay out `[argc, argv..., NULL, envp..., NULL]` plus strings on the user stack.
+/// Returns the new user ESP (pointing at argc).
+fn build_user_stack(
+    pd: usize,
+    argv: &[alloc::string::String],
+    envp: &[alloc::string::String],
+) -> Result<usize, i32> {
+    if argv.len() > MAX_STACK_STRINGS || envp.len() > MAX_STACK_STRINGS {
+        return Err(E2BIG);
+    }
+    let mut sp = USER_STACK_TOP;
+    let mut env_ptrs = alloc::vec::Vec::with_capacity(envp.len());
+    for arg in envp {
+        env_ptrs.push(push_stack_string(pd, &mut sp, arg)?);
+    }
+    let mut argv_ptrs = alloc::vec::Vec::with_capacity(argv.len());
+    for arg in argv {
+        argv_ptrs.push(push_stack_string(pd, &mut sp, arg)?);
+    }
+
+    sp &= !3;
+    let words = 1 + argv_ptrs.len() + 1 + env_ptrs.len() + 1;
+    let table_size = words
+        .checked_mul(4)
+        .ok_or(E2BIG)?;
+    if sp < USER_STACK_LOW + table_size {
+        return Err(E2BIG);
+    }
+    sp -= table_size;
+    let base = sp;
+
+    unsafe {
+        write_user_u32_at(pd, base, argv_ptrs.len() as u32)?;
+        let mut off = base + 4;
+        for ptr in argv_ptrs {
+            write_user_u32_at(pd, off, ptr)?;
+            off += 4;
+        }
+        write_user_u32_at(pd, off, 0)?;
+        off += 4;
+        for ptr in env_ptrs {
+            write_user_u32_at(pd, off, ptr)?;
+            off += 4;
+        }
+        write_user_u32_at(pd, off, 0)?;
+    }
+    Ok(base)
+}
+
+fn prepare_address_space(
+    pd: usize,
+    image: &[u8],
+    argv: &[alloc::string::String],
+    envp: &[alloc::string::String],
+) -> Result<(usize, usize), i32> {
     let entry = crate::elf::load(pd, image)?;
     for i in 0..USER_STACK_PAGES {
         let page = USER_STACK_TOP - (i + 1) * PAGE_SIZE;
@@ -363,7 +502,8 @@ fn prepare_address_space(pd: usize, image: &[u8]) -> Result<usize, i32> {
     // Ensure the guard page directly below the user stack remains unmapped.
     let _ = USER_STACK_GUARD;
     debug_assert!(crate::vmm::get_phys_addr_in(pd, USER_STACK_GUARD).is_none());
-    Ok(entry)
+    let useresp = build_user_stack(pd, argv, envp)?;
+    Ok((entry, useresp))
 }
 
 fn destroy_address_space(pd: usize) {
@@ -382,10 +522,18 @@ pub fn fork_current(regs: &Registers) -> i32 {
         None => return EAGAIN,
     };
     let (parent_pid, parent_pd) = unsafe { (TASKS[cur].pid, TASKS[cur].page_dir) };
-    let child_pd = match crate::vmm::clone_directory_full(pd_of(parent_pd)) {
+    let child_pd = match crate::vmm::clone_directory_cow(pd_of(parent_pd)) {
         Some(pd) => pd,
         None => return ENOMEM,
     };
+    let child_fds = match unsafe { TASKS[cur].fds.fork_clone() } {
+        Ok(fds) => fds,
+        Err(err) => {
+            destroy_address_space(child_pd);
+            return err;
+        }
+    };
+    let child_cwd = unsafe { TASKS[cur].cwd };
 
     let stack_top = get_stack_top(slot);
     let frame =
@@ -407,6 +555,8 @@ pub fn fork_current(regs: &Registers) -> i32 {
             stack_top: stack_top as u32,
             page_dir: child_pd as u32,
             name,
+            fds: child_fds,
+            cwd: child_cwd,
             ..Task::empty()
         };
     }
@@ -420,18 +570,31 @@ pub fn fork_current(regs: &Registers) -> i32 {
 }
 
 /// execve(2): replace the caller's address space with an ELF32 image.
-pub fn exec_current(regs: &mut Registers, image: &[u8], name: &str) -> i32 {
+pub fn exec_current(
+    regs: &mut Registers,
+    image: &[u8],
+    name: &str,
+    argv: &[alloc::string::String],
+    envp: &[alloc::string::String],
+) -> i32 {
     if regs.cs & 3 != 3 {
         return EPERM;
     }
+    let fallback_argv;
+    let argv = if argv.is_empty() {
+        fallback_argv = [alloc::string::String::from(name)];
+        &fallback_argv[..]
+    } else {
+        argv
+    };
     let cur = unsafe { CURRENT };
     let old_pid = unsafe { TASKS[cur].pid };
     let new_pd = match crate::vmm::clone_kernel_directory() {
         Some(pd) => pd,
         None => return ENOMEM,
     };
-    let entry = match prepare_address_space(new_pd, image) {
-        Ok(entry) => entry,
+    let (entry, useresp) = match prepare_address_space(new_pd, image, argv, envp) {
+        Ok(pair) => pair,
         Err(err) => {
             destroy_address_space(new_pd);
             return err;
@@ -439,10 +602,10 @@ pub fn exec_current(regs: &mut Registers, image: &[u8], name: &str) -> i32 {
     };
 
     let old_pd = unsafe { TASKS[cur].page_dir };
+    crate::vmm::switch_directory(new_pd);
     if old_pd != 0 {
         destroy_address_space(old_pd as usize);
     }
-    crate::vmm::switch_directory(new_pd);
     unsafe {
         TASKS[cur].page_dir = new_pd as u32;
         TASKS[cur].name = name_bytes(name);
@@ -450,10 +613,16 @@ pub fn exec_current(regs: &mut Registers, image: &[u8], name: &str) -> i32 {
 
     regs.ds = USER_DATA_SELECTOR;
     regs.eax = 0;
+    regs.ebx = 0;
+    regs.ecx = 0;
+    regs.edx = 0;
+    regs.esi = 0;
+    regs.edi = 0;
+    regs.ebp = 0;
     regs.eip = entry as u32;
     regs.cs = USER_CODE_SELECTOR;
     regs.eflags = 0x202;
-    regs.useresp = (USER_STACK_TOP - 64) as u32;
+    regs.useresp = useresp as u32;
     regs.ss = USER_DATA_SELECTOR;
     crate::logln!(
         "[Process] exec: task {} now runs '{}' (entry 0x{:08X}, pd=0x{:08X}).",
@@ -500,9 +669,6 @@ pub fn exit_current(code: i32) -> ! {
             }
         }
 
-        if page_dir != 0 {
-            destroy_address_space(page_dir as usize);
-        }
         TASKS[cur].fds.close_all();
         TASKS[cur].exit_code = code;
         TASKS[cur].state = if reaped_by_parent {
@@ -515,6 +681,10 @@ pub fn exit_current(code: i32) -> ! {
     let next = unsafe { next_ready(cur) };
     if next == cur {
         unsafe {
+            crate::vmm::switch_directory(crate::vmm::PAGE_DIR_PHYS);
+            if page_dir != 0 {
+                destroy_address_space(page_dir as usize);
+            }
             loop {
                 sti();
                 hlt();
@@ -527,6 +697,9 @@ pub fn exit_current(code: i32) -> ! {
         CURRENT = next;
         let next_pd = pd_of(TASKS[next].page_dir);
         crate::vmm::switch_directory(next_pd);
+        if page_dir != 0 {
+            destroy_address_space(page_dir as usize);
+        }
         tss_set_stack(
             0x10,
             if TASKS[next].stack_top == 0 {
@@ -664,9 +837,9 @@ pub extern "C" fn nyxara_scheduler_tick(regs: *mut Registers) {
         TASKS[CURRENT].frame = regs;
         TASKS[CURRENT].ticks += 1;
 
-        for task in TASKS.iter_mut() {
-            if task.state == TaskState::Blocked && task.wake_at <= TICKS {
-                task.state = TaskState::Ready;
+        for i in 0..MAX_TASKS {
+            if TASKS[i].state == TaskState::Blocked && TASKS[i].wake_at <= TICKS {
+                TASKS[i].state = TaskState::Ready;
             }
         }
 
@@ -720,19 +893,42 @@ unsafe fn next_ready(previous: usize) -> usize {
 }
 
 pub fn yield_now() {
+    let flags: u32;
     unsafe {
+        core::arch::asm!(
+            "pushfd",
+            "pop {0}",
+            "cli",
+            out(reg) flags,
+            options(nomem, preserves_flags)
+        );
         QUANTUM = 0;
-        hlt();
+        core::arch::asm!("sti", "hlt", options(nostack));
+        if (flags & (1 << 9)) == 0 {
+            core::arch::asm!("cli", options(nomem, nostack));
+        }
     }
 }
 
 pub fn sleep(ticks: u32) {
+    let flags: u32;
     unsafe {
+        core::arch::asm!(
+            "pushfd",
+            "pop {0}",
+            "cli",
+            out(reg) flags,
+            options(nomem, preserves_flags)
+        );
         TASKS[CURRENT].wake_at = TICKS + core::cmp::max(1, ticks) as u64;
         TASKS[CURRENT].state = TaskState::Blocked;
         QUANTUM = 0;
+        core::arch::asm!("sti", options(nomem, nostack));
         while TASKS[CURRENT].state == TaskState::Blocked {
             hlt();
+        }
+        if (flags & (1 << 9)) == 0 {
+            core::arch::asm!("cli", options(nomem, nostack));
         }
     }
 }
@@ -766,7 +962,8 @@ pub fn task_snapshots() -> alloc::vec::Vec<TaskSnapshot> {
     with_irq_disabled(|| {
         let mut list = alloc::vec::Vec::new();
         unsafe {
-            for task in TASKS.iter() {
+            for i in 0..MAX_TASKS {
+                let task = TASKS[i];
                 if task.state == TaskState::Empty {
                     continue;
                 }
@@ -821,21 +1018,50 @@ extern "C" fn demo_worker() -> ! {
 }
 
 pub fn current_open(path: &str, flags: u32) -> Result<i32, i32> {
-    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.open(path, flags) })
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.open_file(path, flags) })
 }
 
 pub fn current_close(fd: i32) -> Result<(), i32> {
     with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.close(fd) })
 }
 
+pub fn current_dup2(oldfd: i32, newfd: i32) -> Result<i32, i32> {
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.dup2(oldfd, newfd) })
+}
+
+pub fn current_pipe() -> Result<(i32, i32), i32> {
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.pipe() })
+}
+
 pub fn current_fd_get(fd: i32) -> Option<crate::fd::FileDesc> {
-    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.get(fd).copied() })
+    with_irq_disabled(|| unsafe { TASKS[CURRENT].fds.info(fd) })
 }
 
 pub fn current_fd_advance(fd: i32, count: usize) {
     with_irq_disabled(|| unsafe {
-        if let Some(desc) = TASKS[CURRENT].fds.get_mut(fd) {
-            desc.offset += count;
-        }
+        TASKS[CURRENT].fds.advance_offset(fd, count);
     });
+}
+
+pub fn current_fd_set_offset(fd: i32, offset: usize) {
+    with_irq_disabled(|| unsafe {
+        TASKS[CURRENT].fds.set_offset(fd, offset);
+    });
+}
+
+pub fn current_cwd() -> alloc::string::String {
+    with_irq_disabled(|| unsafe {
+        alloc::string::String::from(cwd_str(&TASKS[CURRENT].cwd))
+    })
+}
+
+pub fn set_current_cwd(path: &str) -> bool {
+    if path.as_bytes().len() >= crate::fd::PATH_MAX {
+        return false;
+    }
+    let encoded = encode_cwd(path);
+    with_irq_disabled(|| unsafe {
+        TASKS[CURRENT].cwd = encoded;
+    });
+    true
 }
