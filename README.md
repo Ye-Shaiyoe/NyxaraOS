@@ -1,4 +1,4 @@
-# Nyxara OS (`2.0.0-hybrid "Aurora"`)
+# Nyxara OS (`1.5.0-hybrid "Aurora"`)
 
 **A Rust-first 32-bit OS with a Rich-Canvas Shell, persistent NyxFS, and its own companion language (NyxC).**
 
