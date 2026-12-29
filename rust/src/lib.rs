@@ -6,6 +6,7 @@ extern crate alloc;
 pub mod canvas;
 pub mod canvas_core;
 pub mod commands;
+pub mod config;
 pub mod cpu;
 pub mod disk;
 pub mod editor;
@@ -27,6 +28,7 @@ pub mod serial;
 pub mod shell;
 pub mod shell_lang;
 pub mod syscall;
+pub mod uapi;
 pub mod vfs;
 pub mod vga;
 pub mod vmm;
@@ -77,10 +79,12 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     let k_start = unsafe { &kernel_start as *const u8 as usize };
     let k_end = unsafe { &kernel_end as *const u8 as usize };
 
-    pmm::init(32 * 1024 * 1024, k_start, k_end);
+    pmm::init(config::PMM_TOTAL_BYTES, k_start, k_end);
 
     // Reserve extended memory for VMM Page Tables & Kernel Stack (0x00100000..0x00140000)
-    for page in (0x100000 / pmm::PAGE_SIZE)..(0x140000 / pmm::PAGE_SIZE) {
+    for page in (config::RESERVED_LOW_MEM_START / pmm::PAGE_SIZE)
+        ..(config::RESERVED_LOW_MEM_END / pmm::PAGE_SIZE)
+    {
         pmm::reserve_frame(page * pmm::PAGE_SIZE);
     }
 
@@ -89,9 +93,8 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     // - Kernel Stack:    0x130000..0x140000
     // Kernel ELF itself starts at 0x200000 (linker.ld), so heap_start resolves
     // to the first 4 KB-aligned address immediately after kernel_end.
-    let heap_base: usize = 0x200000;
-    let heap_start = heap_base.max((k_end + 4095) & !4095);
-    let heap_size = 6 * 1024 * 1024; // 6 MB heap
+    let heap_start = config::HEAP_BASE.max((k_end + 4095) & !4095);
+    let heap_size = config::HEAP_SIZE_BYTES;
     let heap_end = heap_start + heap_size;
 
     let heap_start_page = heap_start / pmm::PAGE_SIZE;
@@ -107,7 +110,7 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     if framebuffer::is_active() {
         mouse::set_bounds(framebuffer::width(), framebuffer::height());
     } else {
-        mouse::set_bounds(80, 25);
+        mouse::set_bounds(config::FB_FALLBACK_COLS, config::FB_FALLBACK_ROWS);
     }
     // Clear screen again after VMM+FB init to erase any VBE boot artifacts / rainbow glitches
     vga::clear_screen();
@@ -117,7 +120,7 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     disk::init();
     if disk::is_available() {
         logln!("[Rust] Mounting NyxFS persistent filesystem...");
-        nyxfs::init(0);
+        nyxfs::init(config::DEFAULT_DISK_OFFSET);
     }
     logln!("[Rust] Initializing VFS...");
     vfs::init();
