@@ -26,51 +26,15 @@ pub struct Registers {
     pub ss: u32,
 }
 
-pub const SYS_EXIT: u32 = 1;
-pub const SYS_FORK: u32 = 2;
-pub const SYS_READ: u32 = 3;
-pub const SYS_WRITE: u32 = 4;
-pub const SYS_OPEN: u32 = 5;
-pub const SYS_CLOSE: u32 = 6;
-pub const SYS_WAITPID: u32 = 7;
-pub const SYS_EXECVE: u32 = 11;
-pub const SYS_CHDIR: u32 = 12;
-pub const SYS_LSEEK: u32 = 19;
-pub const SYS_GETPID: u32 = 20;
-pub const SYS_PIPE: u32 = 42;
-pub const SYS_DUP2: u32 = 63;
-pub const SYS_STAT: u32 = 106;
-pub const SYS_FSTAT: u32 = 108;
-pub const SYS_GETCWD: u32 = 183;
-
-pub const ST_TYPE_FILE: u32 = 1;
-pub const ST_TYPE_DIR: u32 = 2;
-pub const ST_TYPE_CHAR: u32 = 3;
-pub const ST_TYPE_FIFO: u32 = 4;
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct Stat {
-    pub st_type: u32,
-    pub st_size: u32,
-    pub st_mode: u32,
-    pub st_fd: u32,
-    pub st_offset: u32,
-    pub st_reserved: u32,
-}
-
-const EPERM: i32 = -1;
-const ENOENT: i32 = -2;
-const E2BIG: i32 = -7;
-const EBADF: i32 = -9;
-const EAGAIN: i32 = -11;
-const EFAULT: i32 = -14;
-const EISDIR: i32 = -21;
-const EINVAL: i32 = -22;
-const EPIPE: i32 = -32;
-const ERANGE: i32 = -34;
-const ENAMETOOLONG: i32 = -36;
-const ESPIPE: i32 = -29;
+pub use crate::uapi::{
+    Stat, ST_TYPE_CHAR, ST_TYPE_DIR, ST_TYPE_FIFO, ST_TYPE_FILE, SYSCALL_VECTOR, SYS_CHDIR,
+    SYS_CLOSE, SYS_DUP2, SYS_EXECVE, SYS_EXIT, SYS_FORK, SYS_FSTAT, SYS_GETCWD, SYS_GETPID,
+    SYS_LSEEK, SYS_OPEN, SYS_PIPE, SYS_READ, SYS_STAT, SYS_WAITPID, SYS_WRITE,
+};
+use crate::uapi::errno::{
+    E2BIG, EAGAIN, EBADF, EFAULT, EINVAL, EISDIR, ENAMETOOLONG, ENOENT, ENOSYS, EPERM, EPIPE,
+    ERANGE, ESPIPE,
+};
 
 const MAX_ARGS: usize = 32;
 const MAX_IO: usize = 65536;
@@ -83,7 +47,7 @@ extern "C" {
 
 pub fn init() {
     unsafe {
-        isr_register_handler(128, syscall_dispatcher);
+        isr_register_handler(SYSCALL_VECTOR, syscall_dispatcher);
     }
 }
 
@@ -117,7 +81,7 @@ extern "C" fn syscall_dispatcher(regs: &mut Registers) {
         SYS_STAT => sys_stat(arg1 as *const u8, arg2 as *mut Stat, is_user),
         SYS_FSTAT => sys_fstat(arg1 as i32, arg2 as *mut Stat, is_user),
         SYS_GETCWD => sys_getcwd(arg1 as *mut u8, arg2 as usize, is_user),
-        _ => -38, // -ENOSYS
+        _ => ENOSYS,
     };
 
     regs.eax = res as u32;
