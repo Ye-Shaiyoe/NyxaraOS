@@ -2,6 +2,15 @@
 static PROGRAMS: &[(&str, &[u8])] = &[
     ("forktest", include_bytes!("../../build/forktest.elf")),
     ("demo", include_bytes!("../../build/demo.elf")),
+    ("hello", include_bytes!("../../build/hello.elf")),
+    ("echo", include_bytes!("../../build/echo.elf")),
+    ("pwd", include_bytes!("../../build/pwd.elf")),
+    ("cat", include_bytes!("../../build/cat.elf")),
+    ("wc", include_bytes!("../../build/wc.elf")),
+    ("env", include_bytes!("../../build/env.elf")),
+    ("rhead", include_bytes!("../../build/rhead.elf")),
+    ("rhello", include_bytes!("../../build/rhello.elf")),
+    ("rstat", include_bytes!("../../build/rstat.elf")),
     ("01_hello", include_bytes!("../../build/01_hello.elf")),
     ("02_variabel", include_bytes!("../../build/02_variabel.elf")),
     ("variabel", include_bytes!("../../build/02_variabel.elf")),
@@ -19,13 +28,12 @@ static PROGRAMS: &[(&str, &[u8])] = &[
     ("perkenalan", include_bytes!("../../build/08_perkenalan.elf")),
     ("09_struct", include_bytes!("../../build/09_struct.elf")),
     ("struct", include_bytes!("../../build/09_struct.elf")),
-    ("hello", include_bytes!("../../build/hello.elf")),
 ];
 
 pub fn init() {
     for (name, image) in PROGRAMS {
         let path = alloc::format!("/bin/{}", name);
-        match crate::vfs::write_file(&path, image) {
+        match crate::vfs::write_file_ramfs_only(&path, image) {
             Ok(()) => crate::logln!(
                 "[Initrd] Registered {} ({} bytes).",
                 path,

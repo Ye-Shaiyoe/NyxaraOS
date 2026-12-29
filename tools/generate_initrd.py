@@ -36,14 +36,35 @@ nyx_files = sorted(set(nyx_files))
 
 programs = []
 
-# Keep forktest and libc demo if available
-forktest_elf = os.path.join(BUILD_DIR, "forktest.elf")
-if os.path.exists(forktest_elf):
-    programs.append(("forktest", "../../build/forktest.elf"))
+# Register built userland ELF programs (forktest + C utilities from userland/*.c)
+USERLAND_ORDER = ["forktest", "demo", "hello", "echo", "pwd", "cat", "wc", "env"]
+registered_names = set()
 
-demo_elf = os.path.join(BUILD_DIR, "demo.elf")
-if os.path.exists(demo_elf):
-    programs.append(("demo", "../../build/demo.elf"))
+for name in USERLAND_ORDER:
+    elf_path = os.path.join(BUILD_DIR, f"{name}.elf")
+    if os.path.exists(elf_path):
+        programs.append((name, f"../../build/{name}.elf"))
+        registered_names.add(name)
+
+# Also pick up any additional userland C utilities built in build/<name>.elf
+for user_c in sorted(glob.glob(os.path.join(NYXARA_ROOT, "userland", "*.c"))):
+    name = os.path.splitext(os.path.basename(user_c))[0]
+    if name in registered_names:
+        continue
+    elf_path = os.path.join(BUILD_DIR, f"{name}.elf")
+    if os.path.exists(elf_path):
+        programs.append((name, f"../../build/{name}.elf"))
+        registered_names.add(name)
+
+# Pick up modern Rust userland binaries built from userland/rust/<name>.rs
+for user_rs in sorted(glob.glob(os.path.join(NYXARA_ROOT, "userland", "rust", "*.rs"))):
+    name = os.path.splitext(os.path.basename(user_rs))[0]
+    if name == "nyxrt" or name in registered_names:
+        continue
+    elf_path = os.path.join(BUILD_DIR, f"{name}.elf")
+    if os.path.exists(elf_path):
+        programs.append((name, f"../../build/{name}.elf"))
+        registered_names.add(name)
 
 # 3. Compile each .nyx file into build/<progname>.elf
 for nyx_path in nyx_files:
@@ -67,13 +88,16 @@ for nyx_path in nyx_files:
             print(f"Error compiling {nyx_path}:\n{res.stderr or res.stdout}", file=sys.stderr)
             sys.exit(1)
 
-    programs.append((raw_name, f"../../build/{elf_filename}"))
+    if raw_name not in registered_names:
+        programs.append((raw_name, f"../../build/{elf_filename}"))
+        registered_names.add(raw_name)
     # Also register short aliases without prefix number, e.g. '01_hello' -> also alias 'hello'
-    # but only if not conflicting or if it is hello
+    # but only if not conflicting
     if "_" in raw_name and raw_name[:2].isdigit():
         alias = raw_name.split("_", 1)[1]
-        if alias != "hello" and not any(p[0] == alias for p in programs):
+        if alias not in registered_names and not any(p[0] == alias for p in programs):
             programs.append((alias, f"../../build/{elf_filename}"))
+            registered_names.add(alias)
 
 # 4. Generate rust/src/initrd.rs
 lines = [
@@ -89,7 +113,7 @@ lines.append("")
 lines.append("pub fn init() {")
 lines.append("    for (name, image) in PROGRAMS {")
 lines.append('        let path = alloc::format!("/bin/{}", name);')
-lines.append("        match crate::vfs::write_file(&path, image) {")
+lines.append("        match crate::vfs::write_file_ramfs_only(&path, image) {")
 lines.append("            Ok(()) => crate::logln!(")
 lines.append('                "[Initrd] Registered {} ({} bytes).",')
 lines.append("                path,")

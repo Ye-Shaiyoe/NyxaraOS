@@ -9,7 +9,7 @@ Nyxara embeds userland ELF32 executables directly into the kernel binary and reg
 
 ## Build-Time Generation (`tools/generate_initrd.py`)
 
-When running `make` (specifically the `generate-initrd` target, which depends on `build/forktest.elf`), the build invokes:
+When running `make` (specifically the `generate-initrd` target, which depends on `$(USER_ELFS)` from `config/build.mk`), the build invokes:
 
 ```bash
 python3 tools/generate_initrd.py
@@ -19,8 +19,9 @@ The script performs four steps:
 
 1. **Optional NyxC compiler check**: Looks for a sibling repository at `../NyxC/Cargo.toml`. If present and `../NyxC/target/debug/nyxc` is missing, it runs `cargo build`. If absent, NyxC programs are skipped cleanly.
 2. **Program discovery**:
-   - Includes `build/forktest.elf` (built from `userland/forktest.asm` and `userland/user.ld`) if present.
-   - Scans `../NyxC/*.nyx` and `../NyxC/Learning-NyxC/*.nyx` when the `nyxc` binary exists.
+   - Registers built userland ELFs in preferred order (`forktest`, `demo`, `hello`, `echo`, `pwd`, `cat`, `wc`, `env`) when present in `build/<name>.elf`.
+   - Auto-discovers any additional C utilities (`userland/*.c`) and modern Rust utilities (`userland/rust/*.rs`, excluding `nyxrt.rs`) with matching `build/<name>.elf` artifacts.
+   - Scans `../NyxC/*.nyx` and `../NyxC/Learning-NyxC/*.nyx` when the `nyxc` binary exists, skipping names/aliases already registered.
 3. **Incremental compilation**: Compiles modified `.nyx` files into `build/<name>.elf` via `nyxc build <src> -o <out>`. For numbered examples such as `01_hello`, it can also register short unprefixed aliases (excluding conflicting names and `hello`).
 4. **Code generation**: Writes `rust/src/initrd.rs` only when the generated content changes, avoiding unnecessary Rust rebuilds.
 
@@ -35,12 +36,21 @@ Generated format:
 static PROGRAMS: &[(&str, &[u8])] = &[
     ("forktest", include_bytes!("../../build/forktest.elf")),
     ("demo", include_bytes!("../../build/demo.elf")),
+    ("hello", include_bytes!("../../build/hello.elf")),
+    ("echo", include_bytes!("../../build/echo.elf")),
+    ("pwd", include_bytes!("../../build/pwd.elf")),
+    ("cat", include_bytes!("../../build/cat.elf")),
+    ("wc", include_bytes!("../../build/wc.elf")),
+    ("env", include_bytes!("../../build/env.elf")),
+    ("rhead", include_bytes!("../../build/rhead.elf")),
+    ("rhello", include_bytes!("../../build/rhello.elf")),
+    ("rstat", include_bytes!("../../build/rstat.elf")),
 ];
 
 pub fn init() {
     for (name, image) in PROGRAMS {
         let path = alloc::format!("/bin/{}", name);
-        match crate::vfs::write_file(&path, image) {
+        match crate::vfs::write_file_ramfs_only(&path, image) {
             Ok(()) => crate::logln!(
                 "[Initrd] Registered {} ({} bytes).",
                 path,
@@ -52,9 +62,9 @@ pub fn init() {
 }
 ```
 
-At boot, `initrd::init()` copies each embedded ELF image into the VFS under `/bin/<name>`, so the shell and `execve` resolve userland programs through normal VFS paths.
+At boot, `initrd::init()` copies each embedded ELF image into RamFS under `/bin/<name>` via `vfs::write_file_ramfs_only`, so `/bin/` binaries never consume persistent NyxFS directory entries or fail when the disk is full. `vfs::is_ramfs_only` also routes `/bin/*` reads directly to RamFS so freshly built ELFs always take precedence over any stale disk entries.
 
-> **Current repository state**: Without the external `../NyxC` repository, `rust/src/initrd.rs` embeds `forktest` and the libc self-test `demo`. Do not edit `rust/src/initrd.rs` manually—update `userland/` or `tools/generate_initrd.py` and re-run `make generate-initrd`.
+> **Adding programs**: Add C utilities to `USER_C_PROGS` or Rust utilities to `USER_RUST_PROGS` in `config/build.mk`, then run `make`. Do not edit `rust/src/initrd.rs` manually.
 
 ---
 

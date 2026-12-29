@@ -1,6 +1,12 @@
 # Build System & Linker Configuration
 
-Nyxara OS utilizes a multi-language build system orchestrated by GNU Make (`Makefile`) and a custom GNU Linker script (`linker.ld`). It compiles NASM Assembly, freestanding C, and freestanding Rust static libraries into a unified flat 32-bit floppy disk image.
+Nyxara OS utilizes a multi-language build system orchestrated by GNU Make (`Makefile`), centralized options in `config/build.mk`, and custom GNU linker scripts (`linker.ld` for the kernel, `userland/user.ld` for Ring 3 ELF binaries). It compiles NASM Assembly, freestanding C, and freestanding Rust static libraries into a unified flat 32-bit floppy disk image.
+
+## Centralized Configuration (`config/`)
+
+- `config/build.mk` — shared toggles (`BUILD_USERLAND ?= 1`, `ENABLE_OPTIMIZE ?= 2`), C userland list (`USER_C_PROGS`), and Rust userland list (`USER_RUST_PROGS`).
+- `config/nyxara.h` — C memory layout, PIT/serial/VGA defaults, and feature flags (`NYX_ENABLE_ACPI`, `NYX_ENABLE_NET`, `NYX_ENABLE_FB`, `NYX_ENABLE_MOUSE`).
+- `rust/src/config.rs` — Rust mirror consumed by `rust/src/lib.rs` (`nyxara_rust_main`).
 
 ## Build Pipeline Overview
 
@@ -37,7 +43,7 @@ Nyxara OS utilizes a multi-language build system orchestrated by GNU Make (`Make
 ```makefile
 C_FLAGS := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
            -fno-stack-protector -fno-builtin -nostdlib -nostdinc \
-           -Wall -Wextra -O2 -I$(HAL_DIR) -c
+           -Wall -Wextra -O$(ENABLE_OPTIMIZE) -I$(HAL_DIR) -I$(CFG_DIR) -I$(INC_DIR) -c
 ```
 - `-ffreestanding -nostdinc -nostdlib`: Disables host headers and runtime libraries.
 - `-fno-pie -fno-stack-protector`: Prevents generation of position-independent tables and canary guards.
@@ -47,12 +53,17 @@ C_FLAGS := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
 ```makefile
 RUST_TARGET := i686-unknown-linux-gnu
 RUST_FLAGS  := --target $(RUST_TARGET) --crate-type staticlib -C panic=abort \
-               -C relocation-model=static -C opt-level=2 \
+               -C relocation-model=static -C opt-level=$(ENABLE_OPTIMIZE) \
                -C llvm-args=-stackrealign
+
+USER_RUST_FLAGS := --target $(RUST_TARGET) --crate-type staticlib -C panic=abort \
+                   -C relocation-model=static -C opt-level=s -C debuginfo=0 \
+                   -C codegen-units=1 -C llvm-args=-stackrealign
 ```
 - `--crate-type staticlib`: Generates a standard `.a` archive containing all symbols.
 - `-C panic=abort`: Disables unwinding tables, drastically reducing binary footprint.
 - `-C llvm-args=-stackrealign`: Forces LLVM to realign stack frames to 16 bytes for ABI compliance.
+- Rust userland binaries use `USER_RUST_FLAGS` and link with `--gc-sections -s -u _start`, stripping `libcore` debug info so each ELF stays around 15–23 KB instead of ~550 KB.
 
 ## Linker Script Architecture (`linker.ld`)
 
@@ -63,7 +74,7 @@ ENTRY(_start)
 
 SECTIONS
 {
-    . = 0x10000;
+    . = 0x200000;
     kernel_start = .;
 
     .text : ALIGN(4K)
@@ -71,6 +82,11 @@ SECTIONS
         *(.text._start)
         *(.text)
         *(.text.*)
+    }
+
+    .user_text : ALIGN(4K)
+    {
+        *(.user_text)
     }
 
     .rodata : ALIGN(4K)
@@ -106,18 +122,25 @@ SECTIONS
 }
 ```
 
-- **Load Base `0x10000` (64 KB)**: Matches the MBR chunk loader target segment.
+- **Load Base `0x200000` (2 MB)**: Matches the MBR unreal-mode LBA chunk loader target address.
 - **Section Alignment**: All sections (`.text`, `.rodata`, `.data`, `.bss`) are aligned to 4 KB page boundaries, ensuring clean page table protection boundaries.
 - **Linker Boundary Symbols**: `kernel_start`, `kernel_end`, `bss_start`, and `bss_end` allow the PMM and kernel entry routines to identify kernel boundaries dynamically.
 
 ## Floppy Image Generation (`nyxara.img`)
 
-The final OS media image is constructed by concatenating the bootloader binary and the kernel binary, then truncating to exactly 1,474,560 bytes (standard 1.44 MB 3.5-inch floppy disk):
+The final OS media image is constructed by concatenating the bootloader binary and the kernel binary, checking that the raw image fits within the 1,474,560-byte (1.44 MB) floppy limit (failing loudly instead of silently truncating), and padding to exact size:
 
 ```makefile
 $(OS_IMAGE): $(BOOT_BIN) $(KERNEL_BIN)
 	cat $(BOOT_BIN) $(KERNEL_BIN) > $(OS_IMAGE)
+	@SIZE=$$(stat -c%s $(OS_IMAGE)); \
+	if [ $$SIZE -gt 1474560 ]; then \
+		echo "ERROR: $(OS_IMAGE) raw size ($$SIZE bytes) exceeds 1.44 MB floppy limit (1474560 bytes)!"; \
+		exit 1; \
+	fi; \
+	echo ">>> Raw image size: $$SIZE / 1474560 bytes ($$((1474560 - $$SIZE)) bytes free)"
 	truncate -s 1474560 $(OS_IMAGE)
+```
 ```
 
 ## Makefile Targets

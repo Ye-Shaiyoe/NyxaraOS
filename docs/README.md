@@ -34,10 +34,10 @@ Core operating system logic implemented in safe, idiomatic Rust with explicit FF
 - [Physical Memory Manager (PMM)](kernel/pmm.md) - Frame allocator using a bitmap, tracking physical memory pages (4KB).
 - [Virtual Memory Manager (VMM)](kernel/vmm.md) - Two-level x86 paging, identity mapping, demand paging, and ISR 14 page fault handling.
 - [Kernel Heap Allocator](kernel/heap.md) - Global allocator implementation enabling dynamic allocations (`alloc::vec`, `alloc::string`).
-- [Unix-like System Calls](kernel/syscalls.md) - Software interrupt `int 0x80`, ABI register conventions, file/pipe descriptors, and process syscalls.
+- [Unix-like System Calls](kernel/syscalls.md) - Software interrupt `int 0x80`, centralized `uapi` (`rust/src/uapi.rs` & `include/uapi/`), file/pipe descriptors, and process syscalls.
 - [File Descriptor Table](kernel/file-descriptors.md) - Per-task `FdTable`, open flags, descriptor limits, and error codes (`rust/src/fd.rs`).
 - [Processes, Scheduler & Ring 3](kernel/processes.md) - Round-robin scheduler, per-task kernel stacks and TSS updates, Ring 3 transitions, and the task life cycle.
-- [Userland: ELF, fork & execve](kernel/userland.md) - ELF32 loader, per-process address spaces, initrd `/bin` programs, and the `fork`/`execve`/`exit`/`waitpid` life cycle.
+- [Userland: ELF, libc, Rust SDK, `fork` & `execve`](kernel/userland.md) - ELF32 loader, C utilities (`libc/`), modern `#![no_std]` Rust userland (`userland/rust/nyxrt.rs`), initrd `/bin` programs, and process life cycle.
 - [Initial Ramdisk (`initrd`)](kernel/initrd.md) - Build-time generator (`tools/generate_initrd.py`) and boot-time `/bin` registration (`rust/src/initrd.rs`).
 - [Virtual File System (VFS)](kernel/vfs.md) - Inode abstraction, RamFS/NyxFS integration, and device nodes (`/dev/tty`).
 - [ACPI Subsystem & Hardware Topology](kernel/acpi.md) - RSDP/RSDT discovery, MADT APIC topology, CPU counting, and ACPI reboot/poweroff.
@@ -59,7 +59,7 @@ Interactive command console, Unified Rich-Canvas Terminal, text editor, and grap
 
 ### 7. [Development & Maintenance](development/build-system.md)
 Engineering workflow, compilation targets, debugging setups, and development standards.
-- [Build System & Linker](development/build-system.md) - Multi-language Makefile targets, binary compilation pipeline, and `linker.ld` script.
+- [Build System & Linker](development/build-system.md) - `config/` build options, multi-language Makefile targets, binary size check, and `linker.ld` (`0x200000`).
 - [Prerequisites & Toolchain](development/prerequisites.md) - Cross-compilation tools (NASM, GCC, Rust target `i686-unknown-linux-gnu`, QEMU).
 - [NixOS & Toolchain Config](development/nixos.md) - `shell.nix` development shell, `rust-toolchain.toml`, and `rustfmt.toml`.
 - [Debugging Guide](development/debugging.md) - GDB remote targets, serial monitor capture, and diagnosing kernel panics.

@@ -1,6 +1,6 @@
-# Userland: ELF Programs, libc, `fork`, `execve` & `waitpid`
+# Userland: ELF Programs, libc, Rust SDK, `fork`, `execve` & `waitpid`
 
-Nyxara runs ELF32 i386 executables as Ring 3 processes, each with a private page directory, 16 KB kernel stack, descriptor table, and working directory. The int `0x80` syscall layer provides process, file, pipe, directory, and stat operations, and a minimal freestanding C library in `libc/` supports C user programs.
+Nyxara runs ELF32 i386 executables as Ring 3 processes, each with a private page directory, 16 KB kernel stack, descriptor table, and working directory. The `int 0x80` syscall layer provides process, file, pipe, directory, and stat operations. User programs can be written in freestanding C (`libc/`), modern `#![no_std]` Rust (`userland/rust/nyxrt.rs`), Assembly, or NyxC.
 
 ## Address Space Layout
 
@@ -24,15 +24,27 @@ User stack layout created at spawn/exec: strings are pushed near `0x08000000`, f
 
 ## Initrd Programs (`rust/src/initrd.rs`)
 
-At boot, `initrd::init()` copies embedded ELF images into RamFS under `/bin/<name>`, so shell execution and `execve` resolve through normal VFS paths. `tools/generate_initrd.py` includes:
+At boot, `initrd::init()` copies embedded ELF images into RamFS under `/bin/<name>` via `vfs::write_file_ramfs_only`, so shell execution and `execve` resolve through normal VFS paths without consuming persistent NyxFS slots. `tools/generate_initrd.py` includes:
 
-- `forktest` — assembly test that forks, child exits 42, parent reaps and exits 0.
-- `demo` — libc self-test linked against `libc/`, verifying argv/envp, cwd, files, stat/lseek, pipes/dup2, COW fork, inherited shared offsets, and `execve`.
-- Any NyxC-generated programs present from the external `../NyxC` examples (`hello`, `01_hello`..`09_struct`).
+- **Assembly**: `forktest` — forks, child exits 42, parent reaps and exits 0.
+- **C (`userland/*.c` + `libc/`)**: `demo` (self-test covering argv/envp, cwd, files, stat/lseek, pipes/dup2, COW fork, shared offsets, `execve`), plus `hello`, `echo`, `pwd`, `cat`, `wc`, and `env`.
+- **Rust (`userland/rust/*.rs` + `nyxrt.rs`)**: `rhello`, `rstat`, and `rhead`.
+- **NyxC**: Any programs compiled from the optional sibling repository `../NyxC` (deduplicated against names already registered above).
 
-## libc
+## Shared ABI (`include/uapi/` & `rust/src/uapi.rs`)
 
-`libc/` provides freestanding headers and wrappers for the syscall table (see [System Calls](syscalls.md)), plus `crt0`, basic string/memory routines, and `putchar`/`puts`. `build/demo.elf` is linked with `userland/user.ld` and uses `-mno-sse -mno-mmx -mno-sse2`.
+Syscall numbers, `struct stat`, `ST_TYPE_*`, and `errno` codes are centralized so kernel and userland stay synchronized:
+
+- `rust/src/uapi.rs` — single Rust source of truth used by `rust/src/syscall.rs` and directly re-included by `userland/rust/nyxrt.rs`.
+- `include/uapi/{syscall,stat,errno}.h` — C UAPI headers included by `libc/syscall.c`, `libc/include/sys/stat.h`, and `libc/include/errno.h`.
+
+## libc & Rust Userland SDK
+
+- **`libc/`** provides freestanding C headers and wrappers for the syscall table (see [System Calls](syscalls.md)), plus `crt0`, basic string/memory routines, and `putchar`/`puts`. C programs are linked with `userland/user.ld` using `-mno-sse -mno-mmx -mno-sse2 -Iinclude`.
+- **`userland/rust/nyxrt.rs`** provides a zero-C `#![no_std]` Rust runtime and safe syscall SDK:
+  - Pure-Rust `_start` via `global_asm!`, `#[panic_handler]`, and minimal compiler intrinsics (`memcpy`, `memmove`, `memset`, `memcmp`, `bcmp`, `strlen`).
+  - `Result<T>` error handling, RAII `OwnedFd` (closes automatically on drop), `Args` / `Env` zero-allocation iterators (`env.get("USER")`), `core::fmt::Write` macros (`print!`, `println!`, `eprint!`, `eprintln!`), and `entry!(main)`.
+  - Compiled with `USER_RUST_FLAGS` (`-C opt-level=s -C debuginfo=0 -C codegen-units=1`) and linked with `--gc-sections -s -u _start` so each Rust ELF stays compact (~15–23 KB).
 
 ## Process Life Cycle
 
@@ -52,8 +64,17 @@ Typing a program name (with arguments) or `run <program> [args...]` resolves the
 Headless QEMU test using the monitor (the shell reads simulated keyboard input):
 
 ```text
-run demo alpha beta      # prints demo: ALL PASSED, exit 0
-run forktest             # fork/exit/waitpid test, exit 0
+run demo alpha beta         # C libc self-test: demo: ALL PASSED, exit 0
+run forktest                # ASM fork/exit/waitpid test, exit 0
+run hello arg1 arg2         # C greeting + PID + args
+run echo -n halo            # C echo without trailing newline
+run pwd                     # C getcwd
+run cat /motd               # C read file or stdin
+run wc /motd                # C line/word/byte count
+run env                     # C print envp
+run rhello satu dua         # Rust greeting + user@host + cwd + args
+run rstat /motd /bin/rhello # Rust stat metadata inspector
+run rhead -n 5 /motd        # Rust first N lines
 ```
 
 Serial logs confirm spawns, COW page breaks, task exits, and shell reaping (`Shell reaped child <pid> (exit code 0).`).

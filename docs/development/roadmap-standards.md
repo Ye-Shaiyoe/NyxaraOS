@@ -30,15 +30,15 @@ The repository is divided into focused directories to separate responsibilities:
 | **`boot/`** | Active. 16-bit MBR loader (`boot.asm`) and 32-bit protected mode entry (`kernel_entry.asm`). |
 | **`hal/`** | Active. Hardware Abstraction Layer in C (GDT, IDT, PIC, PIT, UART, PCI, RTL8139, VGA/LFB, PS/2). |
 | **`kernel/`** | Active. Kernel initialization (`kmain.c`) and C-to-Rust calling trampolines. |
-| **`rust/`** | Active. Core Rust kernel (PMM, Heap, VMM Paging, Syscalls, VFS, Network Stack, Shell, Editor). |
-| **`drivers/`** | Planned. Modular driver plugins built on top of HAL (sound, USB, AHCI). |
-| **`libc/`** | Active. Freestanding C runtime, crt0, string/stdio helpers, and syscall wrappers for Ring 3 user programs. |
-| **`userland/`** | Active. ELF32 user programs, libc demo self-test, and NyxC examples executing in Ring 3. |
-| **`fs/`** | Planned. Persistent block storage filesystem drivers (ext2, FAT32). |
-| **`include/`** | Planned. Shared header files exposed to drivers and userland. |
-| **`tests/`** | Active, partial. Host-run line editor and VFS tests; automated integration and emulator validation remain future work. |
-| **`tools/`** | Active. Initrd generation, image packaging, and development utilities. |
-| **`config/`** | Target architecture and build configuration files. |
+| **`rust/`** | Active. Core Rust kernel (PMM, Heap, VMM Paging, Syscalls, VFS, Config, UAPI, Network Stack, Shell, Editor). |
+| **`drivers/`** | Planned. Future standalone driver plugins (currently active drivers live in `hal/`). |
+| **`libc/`** | Active. Freestanding C runtime, crt0, string/stdio helpers, and syscall wrappers for Ring 3 C programs. |
+| **`userland/`** | Active. ELF32 Ring 3 programs in Assembly (`forktest.asm`), C (`demo`, `hello`, `echo`, `pwd`, `cat`, `wc`, `env`), and modern `#![no_std]` Rust (`userland/rust/nyxrt.rs`, `rhello`, `rstat`, `rhead`). |
+| **`fs/`** | Active. Persistent NyxFS filesystem (`fs/nyxfs/`) backed by ATA PIO disk I/O. |
+| **`include/`** | Active. Shared C UAPI headers (`include/uapi/{syscall,stat,errno}.h`) synchronized with `rust/src/uapi.rs`. |
+| **`tests/`** | Active. Four host-run Rust unit test suites (`line-editor`, `vfs`, `shell`, `canvas` — 19 tests total). |
+| **`tools/`** | Active. Initrd generation (`generate_initrd.py`), image packaging, and development utilities. |
+| **`config/`** | Active. Centralized build options (`build.mk`) and C configuration constants/feature flags (`nyxara.h`). |
 
 ---
 

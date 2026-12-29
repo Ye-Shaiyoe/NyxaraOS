@@ -15,11 +15,20 @@ RUSTC    := rustc
 # Directories
 BUILD_DIR := build
 BOOT_DIR  := boot
+CFG_DIR   := config
+INC_DIR   := include
 HAL_DIR   := hal
 KERN_DIR  := kernel
 RUST_DIR  := rust
 USER_DIR  := userland
 LIBC_DIR  := libc
+
+# Load centralized build options (BUILD_USERLAND, ENABLE_OPTIMIZE, USER_C_PROGS)
+-include $(CFG_DIR)/build.mk
+BUILD_USERLAND  ?= 1
+ENABLE_OPTIMIZE ?= 2
+USER_C_PROGS    ?= demo
+USER_RUST_PROGS ?=
 
 # Target Files
 OS_IMAGE   := nyxara.img
@@ -28,8 +37,14 @@ BOOT_BIN   := $(BUILD_DIR)/boot.bin
 KERNEL_BIN := $(BUILD_DIR)/kernel.bin
 KERNEL_ELF := $(BUILD_DIR)/kernel.elf
 RUST_LIB   := $(BUILD_DIR)/libnyxara_rust.a
-USER_ELFS  := $(BUILD_DIR)/forktest.elf $(BUILD_DIR)/demo.elf
-LIBC_HEADERS := $(shell find $(LIBC_DIR)/include -name '*.h')
+USER_C_ELFS    := $(patsubst %,$(BUILD_DIR)/%.elf,$(USER_C_PROGS))
+USER_RUST_ELFS := $(patsubst %,$(BUILD_DIR)/%.elf,$(USER_RUST_PROGS))
+ifeq ($(BUILD_USERLAND),1)
+USER_ELFS  := $(BUILD_DIR)/forktest.elf $(USER_C_ELFS) $(USER_RUST_ELFS)
+else
+USER_ELFS  :=
+endif
+LIBC_HEADERS := $(shell find $(LIBC_DIR)/include -name '*.h') $(shell find $(INC_DIR)/uapi -name '*.h')
 LIBC_OBJS := $(BUILD_DIR)/libc_crt0.o \
              $(BUILD_DIR)/libc_crt0_c.o \
              $(BUILD_DIR)/libc_syscall.o \
@@ -40,14 +55,14 @@ LIBC_OBJS := $(BUILD_DIR)/libc_crt0.o \
 ASM_FLAGS  := -f elf32
 C_FLAGS    := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
               -fno-stack-protector -fno-builtin -nostdlib -nostdinc \
-              -Wall -Wextra -O2 -I$(HAL_DIR) -c
+              -Wall -Wextra -O$(ENABLE_OPTIMIZE) -I$(HAL_DIR) -I$(CFG_DIR) -I$(INC_DIR) -c
 USER_CFLAGS := -m32 -mno-sse -mno-mmx -mno-sse2 -ffreestanding -fno-pie \
                -fno-stack-protector -fno-builtin -fno-asynchronous-unwind-tables \
-               -fno-unwind-tables -nostdlib -nostdinc -Wall -Wextra -O2 \
-               -I$(LIBC_DIR)/include -c
+               -fno-unwind-tables -nostdlib -nostdinc -Wall -Wextra \
+               -O$(ENABLE_OPTIMIZE) -I$(LIBC_DIR)/include -I$(INC_DIR) -c
 RUST_TARGET:= i686-unknown-linux-gnu
 RUST_FLAGS := --target $(RUST_TARGET) --crate-type staticlib -C panic=abort \
-              -C relocation-model=static -C opt-level=2 \
+              -C relocation-model=static -C opt-level=$(ENABLE_OPTIMIZE) \
               -C llvm-args=-stackrealign
 LD_FLAGS   := -m elf_i386 -T linker.ld -nostdlib
 
@@ -157,7 +172,7 @@ $(BUILD_DIR)/ata.o: $(HAL_DIR)/ata.c $(HAL_DIR)/ata.h $(HAL_DIR)/io.h $(HAL_DIR)
 $(BUILD_DIR)/acpi.o: $(KERN_DIR)/acpi.c $(KERN_DIR)/acpi.h $(HAL_DIR)/io.h $(HAL_DIR)/serial.h $(HAL_DIR)/types.h | $(BUILD_DIR)
 	$(CC) $(C_FLAGS) $< -o $@
 
-$(BUILD_DIR)/kmain.o: $(KERN_DIR)/kmain.c $(KERN_DIR)/acpi.h $(HAL_DIR)/hal.h | $(BUILD_DIR)
+$(BUILD_DIR)/kmain.o: $(KERN_DIR)/kmain.c $(KERN_DIR)/acpi.h $(HAL_DIR)/hal.h $(CFG_DIR)/nyxara.h | $(BUILD_DIR)
 	$(CC) $(C_FLAGS) $< -o $@
 
 # 5. Build Userland ELF Programs
@@ -180,15 +195,25 @@ $(BUILD_DIR)/libc_string.o: $(LIBC_DIR)/string.c $(LIBC_HEADERS) | $(BUILD_DIR)
 $(BUILD_DIR)/libc_stdio.o: $(LIBC_DIR)/stdio.c $(LIBC_HEADERS) | $(BUILD_DIR)
 	$(CC) $(USER_CFLAGS) $< -o $@
 
-$(BUILD_DIR)/demo.o: $(USER_DIR)/demo.c $(LIBC_HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/user_%.o: $(USER_DIR)/%.c $(LIBC_HEADERS) | $(BUILD_DIR)
 	$(CC) $(USER_CFLAGS) $< -o $@
 
-$(BUILD_DIR)/demo.elf: $(LIBC_OBJS) $(BUILD_DIR)/demo.o $(USER_DIR)/user.ld | $(BUILD_DIR)
-	$(LD) -m elf_i386 -T $(USER_DIR)/user.ld -nostdlib -o $@ $(LIBC_OBJS) $(BUILD_DIR)/demo.o
+$(USER_C_ELFS): $(BUILD_DIR)/%.elf: $(LIBC_OBJS) $(BUILD_DIR)/user_%.o $(USER_DIR)/user.ld | $(BUILD_DIR)
+	$(LD) -m elf_i386 -T $(USER_DIR)/user.ld -nostdlib -o $@ $(LIBC_OBJS) $(BUILD_DIR)/user_$*.o
+
+USER_RUST_FLAGS := --target $(RUST_TARGET) --crate-type staticlib -C panic=abort \
+                    -C relocation-model=static -C opt-level=s -C debuginfo=0 \
+                    -C codegen-units=1 -C llvm-args=-stackrealign
+
+$(BUILD_DIR)/rust_user_%.a: $(USER_DIR)/rust/%.rs $(USER_DIR)/rust/nyxrt.rs $(RUST_DIR)/src/uapi.rs | $(BUILD_DIR)
+	$(RUSTC) --edition 2021 $(USER_RUST_FLAGS) $< -o $@
+
+$(USER_RUST_ELFS): $(BUILD_DIR)/%.elf: $(BUILD_DIR)/rust_user_%.a $(USER_DIR)/user.ld | $(BUILD_DIR)
+	$(LD) -m elf_i386 -T $(USER_DIR)/user.ld -nostdlib --gc-sections -s -u _start -o $@ $<
 
 # Automatically compile all .nyx files and generate initrd.rs
 .PHONY: generate-initrd
-generate-initrd: $(BUILD_DIR)/forktest.elf $(BUILD_DIR)/demo.elf | $(BUILD_DIR)
+generate-initrd: $(USER_ELFS) | $(BUILD_DIR)
 	python3 tools/generate_initrd.py
 
 # 6. Build Rust Static Library
@@ -206,6 +231,12 @@ $(KERNEL_BIN): $(KERNEL_ELF)
 # 9. Create Floppy Disk Image (1.44MB)
 $(OS_IMAGE): $(BOOT_BIN) $(KERNEL_BIN)
 	cat $(BOOT_BIN) $(KERNEL_BIN) > $(OS_IMAGE)
+	@SIZE=$$(stat -c%s $(OS_IMAGE)); \
+	if [ $$SIZE -gt 1474560 ]; then \
+		echo "ERROR: $(OS_IMAGE) raw size ($$SIZE bytes) exceeds 1.44 MB floppy limit (1474560 bytes)!"; \
+		exit 1; \
+	fi; \
+	echo ">>> Raw image size: $$SIZE / 1474560 bytes ($$((1474560 - $$SIZE)) bytes free)"
 	truncate -s 1474560 $(OS_IMAGE)
 	@echo "\n>>> Nyxara OS Image successfully built: $(OS_IMAGE) (1.44 MB) <<<\n"
 

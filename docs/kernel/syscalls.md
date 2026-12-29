@@ -2,6 +2,10 @@
 
 Nyxara implements a Unix-like syscall dispatcher on software interrupt vector 128 (`0x80`) in `rust/src/syscall.rs`. The trap gate is callable from Ring 3 and bridges userland processes to VFS file descriptors, pipes, process management, and per-task working directories.
 
+ABI constants (`SYSCALL_VECTOR`, `SYS_*`, `ST_TYPE_*`, `struct Stat`, and `errno`) are defined centrally in:
+- `rust/src/uapi.rs` — used by the kernel (`rust/src/syscall.rs`) and Rust userland SDK (`userland/rust/nyxrt.rs`).
+- `include/uapi/{syscall,stat,errno}.h` — used by `libc/` and C userland programs.
+
 ## ABI & Register Calling Convention
 
 Nyxara follows the Linux i386 syscall convention:

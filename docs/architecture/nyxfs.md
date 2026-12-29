@@ -10,8 +10,8 @@ A standard NyxFS volume (e.g. 1.44 MB = 2880 sectors of 512 bytes each) is struc
 |---|---|---|
 | **LBA 0** | Superblock | Magic `0x4E595846` ("NYXF"), version, total sectors, layout offsets |
 | **LBA 1** | Block Bitmap | 1 bit per 512-byte sector tracking allocation status |
-| **LBA 2..5** | Root Directory | Fixed-size directory entries (64 bytes each, 32 entries) |
-| **LBA 6..2879** | Data Blocks | Raw file contents and allocated block clusters |
+| **LBA 2..17** | Root Directory | Fixed-size directory entries (64 bytes each, 16 sectors = 128 entries for newly formatted disks) |
+| **LBA 18..2879** | Data Blocks | Raw file contents and allocated block clusters |
 
 ### Directory Entry Structure (64 Bytes)
 ```rust
@@ -40,7 +40,9 @@ Each process holds an isolated `FdTable` tracking open files:
 - `fd 0`: Standard Input (Keyboard buffer)
 - `fd 1`: Standard Output (VGA Console & Serial)
 - `fd 2`: Standard Error (VGA Console & Serial)
-- `fd 3..31`: Open disk/VFS files with independent seek offsets and access flags (`O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`).
+- `fd 3..15`: Open disk/VFS files and pipes with shared open-file descriptions, independent seek offsets, and access flags (`O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_APPEND`).
+
+Paths under `/tmp`, `/dev`, and `/bin/` are kept in RamFS only (`vfs::is_ramfs_only`), so embedded `initrd` binaries never consume persistent NyxFS slots. Existing `nyxara_disk.img` volumes created before the 128-entry layout keep their superblock's `max_entries` until reset with `make clean-disk`.
 
 ## 4. System Calls (`rust/src/syscall.rs`)
 
