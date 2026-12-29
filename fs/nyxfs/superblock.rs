@@ -43,7 +43,7 @@ impl Superblock {
 
     pub fn create_default(total_sectors: u32) -> Self {
         let bitmap_sectors = (total_sectors + 512 * 8 - 1) / (512 * 8);
-        let root_dir_sectors: u32 = 4;
+        let root_dir_sectors: u32 = 16;
         let max_entries = (root_dir_sectors * SECTOR_SIZE as u32 / 64) as u16;
 
         Self {
