@@ -282,7 +282,7 @@ pub fn list_files() -> Vec<(String, usize)> {
 }
 
 fn is_ramfs_only(path: &str) -> bool {
-    path.starts_with("/tmp") || path.starts_with("/dev")
+    path.starts_with("/tmp") || path.starts_with("/dev") || path.starts_with("/bin/")
 }
 
 fn read_file_abs(path: &str) -> Option<Vec<u8>> {
