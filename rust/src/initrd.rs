@@ -8,6 +8,7 @@ static PROGRAMS: &[(&str, &[u8])] = &[
     ("cat", include_bytes!("../../build/cat.elf")),
     ("wc", include_bytes!("../../build/wc.elf")),
     ("env", include_bytes!("../../build/env.elf")),
+    ("nsh", include_bytes!("../../build/nsh.elf")),
     ("rhead", include_bytes!("../../build/rhead.elf")),
     ("rhello", include_bytes!("../../build/rhello.elf")),
     ("rstat", include_bytes!("../../build/rstat.elf")),

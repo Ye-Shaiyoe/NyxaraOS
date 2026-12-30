@@ -254,6 +254,48 @@ pub fn waitpid(pid: i32, status: Option<&mut i32>) -> Result<i32> {
     if ret < 0 { Err(ret) } else { Ok(ret) }
 }
 
+pub fn execve_raw(
+    path: *const u8,
+    argv: *const *const u8,
+    envp: *const *const u8,
+) -> i32 {
+    syscall3(uapi::SYS_EXECVE, path as u32, argv as u32, envp as u32)
+}
+
+pub fn getdents(path: &str, out: &mut [uapi::Dirent]) -> Result<usize> {
+    with_cstr(path, |ptr| {
+        check(syscall3(
+            uapi::SYS_GETDENTS,
+            ptr as u32,
+            out.as_mut_ptr() as u32,
+            out.len() as u32,
+        ))
+    })
+}
+
+pub fn poll_event(event: &mut uapi::ShellEvent) -> Result<u32> {
+    let ret = check(syscall3(
+        uapi::SYS_POLL_EVENT,
+        (event as *mut uapi::ShellEvent) as u32,
+        0,
+        0,
+    ))?;
+    Ok(ret as u32)
+}
+
+pub fn console_ctl(op: u32, a1: u32, a2: u32) -> i32 {
+    syscall3(uapi::SYS_CONSOLE_CTL, op, a1, a2)
+}
+
+pub fn kernel_exec(argc: usize, packed_argv: &[u8]) -> i32 {
+    syscall3(
+        uapi::SYS_KERNEL_EXEC,
+        argc as u32,
+        packed_argv.as_ptr() as u32,
+        packed_argv.len() as u32,
+    )
+}
+
 pub fn file_type_name(st_type: u32) -> &'static str {
     match st_type {
         ST_TYPE_FILE => "file",

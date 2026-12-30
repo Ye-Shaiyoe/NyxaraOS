@@ -113,10 +113,25 @@ pub fn take_pipe_stdin() -> Vec<u8> {
     }
 }
 
-fn set_pipe_stdin(data: Option<Vec<u8>>) {
+pub fn set_pipe_stdin(data: Option<Vec<u8>>) {
     unsafe {
         *PIPE_STDIN.0.get() = data.map(|d| (d, 0));
     }
+}
+
+/// Execute a single already-parsed command directly (used by Ring 3 shell syscall bridge).
+pub fn execute_direct_argv(argv: &[String]) -> i32 {
+    if argv.is_empty() {
+        return last_status();
+    }
+    let cmd = SimpleCommand {
+        args: argv.to_vec(),
+        stdin_file: None,
+        stdout_redirect: None,
+    };
+    let status = execute_simple_command(&cmd);
+    with_shell_state(|state| state.set_status(status));
+    status
 }
 
 /// Parse and execute a shell command line supporting quotes, variables,

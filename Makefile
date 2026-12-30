@@ -40,7 +40,7 @@ RUST_LIB   := $(BUILD_DIR)/libnyxara_rust.a
 USER_C_ELFS    := $(patsubst %,$(BUILD_DIR)/%.elf,$(USER_C_PROGS))
 USER_RUST_ELFS := $(patsubst %,$(BUILD_DIR)/%.elf,$(USER_RUST_PROGS))
 ifeq ($(BUILD_USERLAND),1)
-USER_ELFS  := $(BUILD_DIR)/forktest.elf $(USER_C_ELFS) $(USER_RUST_ELFS)
+USER_ELFS  := $(BUILD_DIR)/forktest.elf $(USER_C_ELFS) $(USER_RUST_ELFS) $(BUILD_DIR)/nsh.elf
 else
 USER_ELFS  :=
 endif
@@ -209,6 +209,12 @@ $(BUILD_DIR)/rust_user_%.a: $(USER_DIR)/rust/%.rs $(USER_DIR)/rust/nyxrt.rs $(RU
 	$(RUSTC) --edition 2021 $(USER_RUST_FLAGS) $< -o $@
 
 $(USER_RUST_ELFS): $(BUILD_DIR)/%.elf: $(BUILD_DIR)/rust_user_%.a $(USER_DIR)/user.ld | $(BUILD_DIR)
+	$(LD) -m elf_i386 -T $(USER_DIR)/user.ld -nostdlib --gc-sections -s -u _start -o $@ $<
+
+$(BUILD_DIR)/rust_user_nsh.a: $(USER_DIR)/sh/main.rs $(USER_DIR)/sh/parser.rs $(USER_DIR)/sh/state.rs $(USER_DIR)/rust/nyxrt.rs $(RUST_DIR)/src/uapi.rs $(RUST_DIR)/src/line_editor.rs | $(BUILD_DIR)
+	$(RUSTC) --edition 2021 $(USER_RUST_FLAGS) $< -o $@
+
+$(BUILD_DIR)/nsh.elf: $(BUILD_DIR)/rust_user_nsh.a $(USER_DIR)/user.ld | $(BUILD_DIR)
 	$(LD) -m elf_i386 -T $(USER_DIR)/user.ld -nostdlib --gc-sections -s -u _start -o $@ $<
 
 # Automatically compile all .nyx files and generate initrd.rs

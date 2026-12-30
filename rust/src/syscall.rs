@@ -27,9 +27,12 @@ pub struct Registers {
 }
 
 pub use crate::uapi::{
-    Stat, ST_TYPE_CHAR, ST_TYPE_DIR, ST_TYPE_FIFO, ST_TYPE_FILE, SYSCALL_VECTOR, SYS_CHDIR,
-    SYS_CLOSE, SYS_DUP2, SYS_EXECVE, SYS_EXIT, SYS_FORK, SYS_FSTAT, SYS_GETCWD, SYS_GETPID,
-    SYS_LSEEK, SYS_OPEN, SYS_PIPE, SYS_READ, SYS_STAT, SYS_WAITPID, SYS_WRITE,
+    Dirent, ShellEvent, Stat, CON_CLEAR, CON_GET_CURSOR, CON_GET_DIMS, CON_IS_RICH, CON_PUTCHAR,
+    CON_PUTCHAR_AT, CON_SET_COLOR, CON_SET_CURSOR, DIRENT_NAME_MAX, EVT_CLICK_CELL, EVT_FILL_CMD,
+    EVT_KEY, EVT_NONE, EVT_RUN_CMD, SHELL_EVENT_BUF_MAX, ST_TYPE_CHAR, ST_TYPE_DIR, ST_TYPE_FIFO,
+    ST_TYPE_FILE, SYSCALL_VECTOR, SYS_CHDIR, SYS_CLOSE, SYS_CONSOLE_CTL, SYS_DUP2, SYS_EXECVE,
+    SYS_EXIT, SYS_FORK, SYS_FSTAT, SYS_GETCWD, SYS_GETDENTS, SYS_GETPID, SYS_KERNEL_EXEC,
+    SYS_LSEEK, SYS_OPEN, SYS_PIPE, SYS_POLL_EVENT, SYS_READ, SYS_STAT, SYS_WAITPID, SYS_WRITE,
 };
 use crate::uapi::errno::{
     E2BIG, EAGAIN, EBADF, EFAULT, EINVAL, EISDIR, ENAMETOOLONG, ENOENT, ENOSYS, EPERM, EPIPE,
@@ -38,6 +41,11 @@ use crate::uapi::errno::{
 
 const MAX_ARGS: usize = 32;
 const MAX_IO: usize = 65536;
+const MAX_KERNEL_EXEC_ARGS: usize = 64;
+const MAX_KERNEL_EXEC_BUF: usize = 4096;
+
+static mut SHELL_PREV_LEFT: bool = false;
+static mut SHELL_PREV_RIGHT: bool = false;
 
 extern "C" {
     pub(crate) fn isr_register_handler(n: u8, handler: extern "C" fn(&mut Registers));
@@ -80,7 +88,11 @@ extern "C" fn syscall_dispatcher(regs: &mut Registers) {
         SYS_DUP2 => sys_dup2(arg1 as i32, arg2 as i32),
         SYS_STAT => sys_stat(arg1 as *const u8, arg2 as *mut Stat, is_user),
         SYS_FSTAT => sys_fstat(arg1 as i32, arg2 as *mut Stat, is_user),
+        SYS_GETDENTS => sys_getdents(arg1 as *const u8, arg2 as *mut Dirent, arg3 as usize, is_user),
         SYS_GETCWD => sys_getcwd(arg1 as *mut u8, arg2 as usize, is_user),
+        SYS_POLL_EVENT => sys_poll_event(arg1 as *mut ShellEvent, is_user),
+        SYS_CONSOLE_CTL => sys_console_ctl(arg1, arg2, arg3),
+        SYS_KERNEL_EXEC => sys_kernel_exec(arg1 as usize, arg2 as *const u8, arg3 as usize, is_user),
         _ => ENOSYS,
     };
 
@@ -616,4 +628,365 @@ fn sys_getpid() -> i32 {
     let pid = crate::process::current_pid() as i32;
     crate::logln!("[Syscall] getpid -> {}", pid);
     pid
+}
+
+fn sys_getdents(
+    path: *const u8,
+    out_ptr: *mut Dirent,
+    max_entries: usize,
+    is_user: bool,
+) -> i32 {
+    if out_ptr.is_null() {
+        return EFAULT;
+    }
+    let path_str = match read_user_cstr(path, is_user) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let cwd = crate::process::current_cwd();
+    let Some(abs_path) = crate::vfs::resolve_path(&cwd, &path_str) else {
+        return ENOENT;
+    };
+    let entries = match crate::vfs::list_dir(&abs_path) {
+        Ok(list) => list,
+        Err(e) => return e,
+    };
+
+    let count = entries.len().min(max_entries);
+    let entry_size = core::mem::size_of::<Dirent>();
+    let total_bytes = match count.checked_mul(entry_size) {
+        Some(n) => n,
+        None => return EINVAL,
+    };
+    if is_user && !crate::vmm::validate_user_buffer(out_ptr as usize, total_bytes, true) {
+        return EFAULT;
+    }
+
+    for (i, (name, size, kind)) in entries.into_iter().take(count).enumerate() {
+        let mut dirent = Dirent::empty();
+        dirent.d_type = match kind {
+            crate::vfs::InodeType::File => ST_TYPE_FILE,
+            crate::vfs::InodeType::Directory => ST_TYPE_DIR,
+            crate::vfs::InodeType::CharDevice => ST_TYPE_CHAR,
+        };
+        dirent.d_size = size as u32;
+        let bytes = name.as_bytes();
+        let len = bytes.len().min(DIRENT_NAME_MAX - 1);
+        dirent.d_name[..len].copy_from_slice(&bytes[..len]);
+        dirent.d_name_len = len as u32;
+
+        let raw = unsafe {
+            core::slice::from_raw_parts(&dirent as *const Dirent as *const u8, entry_size)
+        };
+        let dst = unsafe { (out_ptr as *mut u8).add(i * entry_size) };
+        if let Err(e) = copy_to_user(dst, raw, is_user) {
+            return e;
+        }
+    }
+    count as i32
+}
+
+fn poll_mouse_event() -> Option<ShellEvent> {
+    if !crate::framebuffer::is_active() {
+        return None;
+    }
+    let st = crate::mouse::get_state();
+    let mx = st.x.max(0) as usize;
+    let my = st.y.max(0) as usize;
+
+    crate::canvas::update_hover(mx, my);
+    crate::framebuffer::render_mouse_cursor(mx, my);
+
+    let (left_clicked, right_clicked) = unsafe {
+        let lc = st.left && !SHELL_PREV_LEFT;
+        let rc = st.right && !SHELL_PREV_RIGHT;
+        SHELL_PREV_LEFT = st.left;
+        SHELL_PREV_RIGHT = st.right;
+        (lc, rc)
+    };
+
+    if left_clicked {
+        if let Some(action) = crate::canvas::click_at(mx, my, false) {
+            let mut ev = ShellEvent::empty();
+            let (kind, cmd) = match action {
+                crate::canvas_core::WidgetAction::RunCommand(s) => (EVT_RUN_CMD, s),
+                crate::canvas_core::WidgetAction::FillCommand(s) => (EVT_FILL_CMD, s),
+            };
+            let bytes = cmd.as_bytes();
+            let len = bytes.len().min(SHELL_EVENT_BUF_MAX);
+            ev.kind = kind;
+            ev.data_len = len as u32;
+            ev.data[..len].copy_from_slice(&bytes[..len]);
+            return Some(ev);
+        }
+        let cx = mx / crate::font::FONT_W;
+        let cy = my / crate::font::FONT_H;
+        let mut ev = ShellEvent::empty();
+        ev.kind = EVT_CLICK_CELL;
+        ev.code = (cx as u32 & 0xFFFF) | ((cy as u32 & 0xFFFF) << 16);
+        return Some(ev);
+    } else if right_clicked {
+        if let Some(action) = crate::canvas::click_at(mx, my, true) {
+            let mut ev = ShellEvent::empty();
+            let (kind, cmd) = match action {
+                crate::canvas_core::WidgetAction::RunCommand(s) => (EVT_RUN_CMD, s),
+                crate::canvas_core::WidgetAction::FillCommand(s) => (EVT_FILL_CMD, s),
+            };
+            let bytes = cmd.as_bytes();
+            let len = bytes.len().min(SHELL_EVENT_BUF_MAX);
+            ev.kind = kind;
+            ev.data_len = len as u32;
+            ev.data[..len].copy_from_slice(&bytes[..len]);
+            return Some(ev);
+        }
+    }
+    None
+}
+
+fn sys_poll_event(event_ptr: *mut ShellEvent, is_user: bool) -> i32 {
+    if event_ptr.is_null() {
+        return EFAULT;
+    }
+    let size = core::mem::size_of::<ShellEvent>();
+    if is_user && !crate::vmm::validate_user_buffer(event_ptr as usize, size, true) {
+        return EFAULT;
+    }
+
+    let event = loop {
+        if unsafe { keyboard_has_char() } {
+            let key = unsafe { keyboard_getchar() };
+            let mut ev = ShellEvent::empty();
+            ev.kind = EVT_KEY;
+            ev.code = key as u32;
+            break ev;
+        }
+        crate::net::poll();
+        if let Some(ev) = poll_mouse_event() {
+            break ev;
+        }
+        if unsafe { keyboard_has_char() } {
+            let key = unsafe { keyboard_getchar() };
+            let mut ev = ShellEvent::empty();
+            ev.kind = EVT_KEY;
+            ev.code = key as u32;
+            break ev;
+        }
+        crate::process::yield_now();
+    };
+
+    let bytes = unsafe {
+        core::slice::from_raw_parts(&event as *const ShellEvent as *const u8, size)
+    };
+    if let Err(e) = copy_to_user(event_ptr as *mut u8, bytes, is_user) {
+        return e;
+    }
+    event.kind as i32
+}
+
+fn sys_console_ctl(op: u32, a1: u32, a2: u32) -> i32 {
+    match op {
+        CON_CLEAR => {
+            crate::vga::clear_screen();
+            0
+        }
+        CON_GET_DIMS => {
+            let (cols, rows) = crate::vga::get_dimensions();
+            ((cols as u32 & 0xFFFF) | ((rows as u32 & 0xFFFF) << 16)) as i32
+        }
+        CON_GET_CURSOR => {
+            let (x, y) = crate::vga::get_cursor();
+            ((x as u32 & 0xFFFF) | ((y as u32 & 0xFFFF) << 16)) as i32
+        }
+        CON_SET_CURSOR => {
+            crate::vga::set_cursor(a1 as usize, a2 as usize);
+            0
+        }
+        CON_SET_COLOR => {
+            crate::vga::set_color(
+                crate::vga::Color::from_u8(a1 as u8),
+                crate::vga::Color::from_u8(a2 as u8),
+            );
+            0
+        }
+        CON_PUTCHAR_AT => {
+            let ch = (a1 & 0xFF) as u8;
+            let attr = ((a1 >> 8) & 0xFF) as u8;
+            let x = (a2 & 0xFFFF) as usize;
+            let y = ((a2 >> 16) & 0xFFFF) as usize;
+            crate::vga::putchar_at(ch, attr, x, y);
+            0
+        }
+        CON_PUTCHAR => {
+            crate::vga::putchar((a1 & 0xFF) as u8);
+            0
+        }
+        CON_IS_RICH => {
+            if crate::canvas::is_rich_enabled() {
+                1
+            } else {
+                0
+            }
+        }
+        _ => EINVAL,
+    }
+}
+
+fn drain_fd_to_vec(fd: i32) -> Option<Vec<u8>> {
+    let info = crate::process::current_fd_get(fd)?;
+    match info.kind {
+        FdKind::ConsoleIn => None,
+        FdKind::VfsFile => {
+            if (info.flags & O_ACCMODE) == O_WRONLY {
+                return Some(Vec::new());
+            }
+            let mut out = Vec::new();
+            let mut tmp = [0u8; 512];
+            let mut off = info.offset;
+            loop {
+                match crate::vfs::read_file_offset(info.get_path(), off, &mut tmp) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        out.extend_from_slice(&tmp[..n]);
+                        off += n;
+                    }
+                }
+            }
+            crate::process::current_fd_set_offset(fd, off);
+            Some(out)
+        }
+        FdKind::PipeRead(id) => {
+            let mut out = Vec::new();
+            let mut tmp = [0u8; 512];
+            loop {
+                match crate::fd::pipe_read_attempt(id, &mut tmp) {
+                    Ok(0) => break,
+                    Ok(n) => out.extend_from_slice(&tmp[..n]),
+                    Err(e) if e == EAGAIN => {
+                        if !crate::fd::pipe_has_writers(id) {
+                            continue;
+                        }
+                        crate::process::yield_now();
+                    }
+                    Err(_) => break,
+                }
+            }
+            Some(out)
+        }
+        FdKind::PipeWrite(_) | FdKind::ConsoleOut => None,
+    }
+}
+
+fn write_kernel_bytes_to_fd(fd: i32, bytes: &[u8]) -> Result<(), i32> {
+    let Some(info) = crate::process::current_fd_get(fd) else {
+        return Err(EBADF);
+    };
+    match info.kind {
+        FdKind::ConsoleOut => Ok(()),
+        FdKind::VfsFile => {
+            if (info.flags & O_ACCMODE) == O_RDONLY {
+                return Err(EBADF);
+            }
+            let path = info.get_path();
+            let mut data = crate::vfs::read_file(path).unwrap_or_default();
+            let start = if (info.flags & O_APPEND) != 0 {
+                data.len()
+            } else {
+                info.offset
+            };
+            let end = start.checked_add(bytes.len()).ok_or(EINVAL)?;
+            if data.len() < end {
+                data.resize(end, 0);
+            }
+            data[start..end].copy_from_slice(bytes);
+            crate::vfs::write_file(path, &data)?;
+            crate::process::current_fd_set_offset(fd, end);
+            Ok(())
+        }
+        FdKind::PipeWrite(id) => {
+            let mut written = 0;
+            while written < bytes.len() {
+                match crate::fd::pipe_write_attempt(id, &bytes[written..]) {
+                    Ok(0) => break,
+                    Ok(n) => written += n,
+                    Err(e) if e == EAGAIN => {
+                        if !crate::fd::pipe_has_readers(id) {
+                            return Err(EPIPE);
+                        }
+                        crate::process::yield_now();
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        }
+        FdKind::PipeRead(_) | FdKind::ConsoleIn => Err(EBADF),
+    }
+}
+
+fn sys_kernel_exec(
+    argc: usize,
+    packed_ptr: *const u8,
+    packed_len: usize,
+    is_user: bool,
+) -> i32 {
+    if argc == 0 || argc > MAX_KERNEL_EXEC_ARGS || packed_len > MAX_KERNEL_EXEC_BUF {
+        return EINVAL;
+    }
+    let raw = match read_user_bytes(packed_ptr, packed_len, is_user) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let mut argv = Vec::with_capacity(argc);
+    let mut start = 0usize;
+    for i in 0..raw.len() {
+        if raw[i] == 0 {
+            let Ok(s) = core::str::from_utf8(&raw[start..i]) else {
+                return EINVAL;
+            };
+            argv.push(String::from(s));
+            start = i + 1;
+            if argv.len() == argc {
+                break;
+            }
+        }
+    }
+    if argv.len() != argc {
+        return EINVAL;
+    }
+
+    // Keep kernel VFS cwd synchronized with the calling Ring 3 process cwd.
+    let proc_cwd = crate::process::current_cwd();
+    let _ = crate::vfs::change_dir(&proc_cwd);
+    crate::commands::set_env("PWD", &proc_cwd);
+
+    // Wire redirected/piped stdin into kernel command buffer before execution.
+    if let Some(stdin_data) = drain_fd_to_vec(0) {
+        crate::commands::set_pipe_stdin(Some(stdin_data));
+    }
+
+    let redirect_out = crate::process::current_fd_get(1)
+        .is_some_and(|info| info.kind != FdKind::ConsoleOut);
+    if redirect_out {
+        crate::vga::begin_capture();
+    }
+
+    let status = crate::commands::execute_direct_argv(&argv);
+
+    let captured = if redirect_out {
+        Some(crate::vga::end_capture())
+    } else {
+        None
+    };
+    crate::commands::set_pipe_stdin(None);
+
+    // Sync any directory change back into the calling Ring 3 process cwd.
+    let new_cwd = crate::vfs::current_dir();
+    crate::process::set_current_cwd(&new_cwd);
+
+    if let Some(bytes) = captured {
+        if let Err(e) = write_kernel_bytes_to_fd(1, &bytes) {
+            return e;
+        }
+    }
+    status
 }

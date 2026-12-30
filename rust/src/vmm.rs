@@ -672,6 +672,37 @@ extern "C" fn page_fault_handler(regs: &mut Registers) {
     }
 
     // --------------------------------------------------------------------------
+    // Ring 3 Fault Isolation -> Terminate offending user task, keep OS alive
+    // --------------------------------------------------------------------------
+    if user {
+        let pid = crate::process::current_pid();
+        let reason = if present {
+            "protection violation"
+        } else if fault_addr < PAGE_SIZE {
+            "null pointer dereference"
+        } else {
+            "unmapped address"
+        };
+        crate::logln!(
+            "[VMM] SIGSEGV pid={} cr2=0x{:08X} eip=0x{:08X} ({})",
+            pid,
+            fault_addr,
+            regs.eip,
+            reason
+        );
+        vga::set_color(Color::LightRed, Color::Black);
+        crate::println!(
+            "[SEGFAULT] PID {} terminated (CR2=0x{:08X}, EIP=0x{:08X}, {})",
+            pid,
+            fault_addr,
+            regs.eip,
+            reason
+        );
+        vga::set_color(Color::LightGray, Color::Black);
+        crate::process::exit_current(139);
+    }
+
+    // --------------------------------------------------------------------------
     // Unhandled / Illegal Page Fault -> Kernel Panic Diagnostic Screen
     // --------------------------------------------------------------------------
     vga::set_color(Color::White, Color::Red);

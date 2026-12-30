@@ -37,7 +37,7 @@ nyx_files = sorted(set(nyx_files))
 programs = []
 
 # Register built userland ELF programs (forktest + C utilities from userland/*.c)
-USERLAND_ORDER = ["forktest", "demo", "hello", "echo", "pwd", "cat", "wc", "env"]
+USERLAND_ORDER = ["forktest", "demo", "hello", "echo", "pwd", "cat", "wc", "env", "nsh"]
 registered_names = set()
 
 for name in USERLAND_ORDER:

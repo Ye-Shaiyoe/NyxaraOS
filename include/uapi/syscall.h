@@ -21,8 +21,12 @@
 #define SYS_GETPID  20
 #define SYS_PIPE    42
 #define SYS_DUP2    63
-#define SYS_STAT    106
-#define SYS_FSTAT   108
-#define SYS_GETCWD  183
+#define SYS_STAT        106
+#define SYS_FSTAT       108
+#define SYS_GETDENTS    141
+#define SYS_GETCWD      183
+#define SYS_POLL_EVENT  240
+#define SYS_CONSOLE_CTL 241
+#define SYS_KERNEL_EXEC 242
 
 #endif /* NYXARA_UAPI_SYSCALL_H */

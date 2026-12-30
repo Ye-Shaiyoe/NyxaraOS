@@ -231,5 +231,31 @@ pub extern "C" fn nyxara_rust_main() -> ! {
         );
     }
 
+    commands::init_shell();
+    if let Some(nsh_image) = vfs::read_file("/bin/nsh") {
+        let argv = [alloc::string::String::from("/bin/nsh")];
+        let envp = [
+            alloc::string::String::from("PATH=/bin"),
+            alloc::string::String::from("HOME=/"),
+            alloc::format!("USER={}", identity::OS_DEFAULT_USER),
+            alloc::format!("HOSTNAME={}", identity::OS_DEFAULT_HOST),
+            alloc::string::String::from("SHELL=/bin/nsh"),
+            alloc::format!("PWD={}", vfs::current_dir()),
+        ];
+        loop {
+            match process::spawn_elf_args(&nsh_image, "nsh", &argv, &envp) {
+                Ok(pid) => {
+                    logln!("[Init] Launched Ring 3 shell /bin/nsh (pid={}).", pid);
+                    let code = process::wait_kernel(pid);
+                    logln!("[Init] /bin/nsh (pid={}) exited with code {}. Respawning...", pid, code);
+                }
+                Err(err) => {
+                    logln!("[Init] Failed to spawn /bin/nsh (errno {}), falling back to Ring 0 shell.", -err);
+                    break;
+                }
+            }
+        }
+    }
+
     shell::run_shell();
 }
