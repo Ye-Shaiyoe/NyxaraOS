@@ -55,7 +55,11 @@ When a Ring 3 write faults on a present, writable-attempt, user page, `page_faul
 
 ## Page Fault Handler (`page_fault_handler`)
 
-Handles: (1) non-present supervisor faults in the demand-paging zone by allocating/mapping a frame, and (2) as described above, present user write faults on `PAGE_COW` pages. Other faults produce a diagnostic register dump and halt.
+Handles:
+1. Non-present supervisor faults in the demand-paging zone by allocating/mapping a zeroed writable frame.
+2. Present user write faults on `PAGE_COW` pages by copying the frame (`cow_break_page_in`) and retrying.
+3. Unhandled **Ring 3 (user)** faults via **fault isolation**: logs and prints `[SEGFAULT] PID <pid> terminated (CR2=..., EIP=..., <reason>)` and terminates only the offending process (`process::exit_current(139)`), keeping the kernel and `/bin/nsh` alive.
+4. Unhandled **Ring 0 (supervisor)** faults: diagnostic register dump and halt.
 
 ## Automated Verification
 

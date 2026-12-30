@@ -1,16 +1,19 @@
-# Interactive Shell Subsystem
+# Interactive Shell Subsystem (`/bin/nsh`)
 
-The Nyxara interactive shell (`rust/src/shell.rs`, `rust/src/shell_lang.rs`, `rust/src/line_editor.rs`, `rust/src/commands/`) provides a Unix-like console environment featuring persistent command history, Emacs/Readline line editing, selection, tab completion, reverse history search, pipelines, I/O redirection, environment variables, aliases, and Unified Rich-Canvas mouse interaction.
+Nyxara's primary interactive shell is **`/bin/nsh`** (`userland/sh/main.rs`, `userland/sh/parser.rs`, `userland/sh/state.rs`), a freestanding `#![no_std]`, zero-allocation Rust ELF running in **Ring 3** inside its own isolated address space. It reuses `rust/src/line_editor.rs` and `userland/rust/nyxrt.rs` directly, preserving 1:1 visual and feature parity with the Ring 0 fallback shell (`rust/src/shell.rs`, `rust/src/shell_lang.rs`, `rust/src/commands/`).
 
 ## Architecture
 
-The shell runs in a continuous Read-Eval-Print Loop (REPL) inside `shell::run_shell()`:
+At boot, kernel PID 1 spawns `/bin/nsh` and respawns it if it exits or crashes (falling back to `shell::run_shell()` only if `/bin/nsh` is absent from initrd). Inside `/bin/nsh`:
 
-1. Initializes environment defaults (`commands::init_shell()`) and loads `.nyxara_history` from the VFS.
-2. Renders the dynamic prompt: `nyxara <cwd> > ` (with `[<status>] > ` in Light Red when the previous command returned a non-zero exit code).
-3. Polls PS/2 keyboard input (`keyboard_getchar()`), network RX (`net::poll()`), and—when the VBE Linear Framebuffer is active—PS/2 mouse hover/clicks (`poll_canvas_mouse()`), sleeping with `hlt` while idle.
-4. Updates `LineEditor` (`MAX_LINE_LEN = 70`) and redraws modified cells or selection highlights.
-5. On `Enter`, commits non-empty lines to persistent history (`.nyxara_history`) and passes the input to `commands::handle_command()`.
+1. Initializes default environment variables (`PATH=/bin`, `HOME=/`, `USER=nyxara`, `HOSTNAME=NyxaraOS`, `SHELL=/bin/nsh`, `PWD=<cwd>`) and loads persistent history from `/.nyxara_history`.
+2. Renders the dynamic prompt via `SYS_CONSOLE_CTL` + `write(1)`: `nyxara@NyxaraOS:<cwd> > ` (or `[<status>] > ` in Light Red when the previous exit status is non-zero).
+3. Blocks on `SYS_POLL_EVENT` while the kernel polls PS/2 keyboard input, network RX (`net::poll()`), and—when the VBE Linear Framebuffer is active—PS/2 mouse hover/clicks and cursor rendering.
+4. Updates `LineEditor` (`MAX_LINE_LEN = 256`) and redraws modified cells or selection highlights via `SYS_CONSOLE_CTL`.
+5. On `Enter`, commits non-empty lines to `/.nyxara_history`, parses chaining/pipelines/redirections in Ring 3, and dispatches:
+   - **Ring 3 parent builtins** (`cd`, `pwd`, `env`, `export`, `unset`, `alias`, `unalias`, `whoami`, `hostname`, `uname`, `true`, `false`, `exit`, `quit`).
+   - **External Ring 3 ELFs** (`/bin/*`, any path containing `/`, `rhello`, `rstat`, `rhead`, `hello`, `demo`, `forktest`, NyxC programs, nested `nsh -c "..."`) via `fork()` + `pipe()` + `dup2()` + `execve()` + `waitpid()`.
+   - **Kernel-hosted commands** (hardware, networking, NyxFS/VFS, Rich-Canvas widgets, filters) via `SYS_KERNEL_EXEC`. Piped or redirected commands still `fork()` and bridge FD 0/1 cleanly across Ring 0 ↔ Ring 3.
 
 ## Line Editing & Navigation Keybindings
 
@@ -36,20 +39,21 @@ The shell runs in a continuous Read-Eval-Print Loop (REPL) inside `shell::run_sh
 | **`Up` / `Down`** | History | Navigates command history while preserving any unsubmitted draft |
 | **Mouse Left-Click** | Canvas / Cursor | Activates Rich-Canvas widgets or moves the input cursor to the clicked cell |
 
-## Shell Language (`rust/src/shell_lang.rs`)
+## Shell Language (`userland/sh/parser.rs` & `rust/src/shell_lang.rs`)
 
-`ShellState` parses and expands command lines before dispatch:
-- **Quoting & Escapes**: Single quotes (`'...'`, literal), double quotes (`"..."`, expands `$VAR`/`$?`), backslash escapes (`\`), and `#` comments.
-- **Variable & Tilde Expansion**: `$VAR`, `${VAR}`, `$?` (last exit code), and `~` / `~/...` (`HOME`, defaulting to `/`).
-- **Aliases**: Recursive alias expansion with cycle protection; quoting a command (e.g. `'ls'`) bypasses alias lookup.
+Both `/bin/nsh`'s zero-allocation parser (`userland/sh/parser.rs`) and the kernel fallback parser (`rust/src/shell_lang.rs`) support:
+- **Quoting & Escapes**: Single quotes (`'...'`, literal), double quotes (`"..."`, expands `$VAR`/`$?`), and backslash escapes (`\`).
+- **Variable Expansion**: `$VAR`, `${VAR}`, and `$?` (last exit code).
+- **Aliases**: Alias expansion on the leading command word; quoting bypasses alias lookup.
 - **Pipelines & Redirections**:
-  - `cmd1 | cmd2`: Captures stdout via `vga::begin_capture()` / `end_capture()` (used by both kernel `print!` and `SYS_WRITE` on fd 1/2) and feeds it into `PIPE_STDIN` (`SYS_READ` on fd 0 and filter builtins).
-  - `>`, `>>`, `<`: Truncate output, append output, and redirect VFS file input into command stdin.
+  - `cmd1 | cmd2`: In `/bin/nsh`, uses real POSIX `pipe()` + `fork()` + `dup2()` + `waitpid()` across Ring 3 ELFs and kernel-hosted commands (`SYS_KERNEL_EXEC` reads redirected/piped FD 0 and captures stdout into FD 1).
+  - `>`, `>>`, `<`: Truncate output, append output, and redirect VFS file input via `open()` + `dup2()`.
 - **Command Chaining**: `;` (always), `&&` (run if previous exit status `== 0`), `||` (run if previous exit status `!= 0`).
-- **External ELF Resolution**: Unrecognized commands are searched in `$PATH` (default `/bin`) and executed as Ring 3 ELF32 processes (`sys::run_elf_binary()`).
+- **External ELF Resolution**: Commands containing `/` or resolved in `$PATH` (default `/bin`) execute as isolated Ring 3 ELF32 processes.
+- **Non-interactive Subshells**: `/bin/nsh -c "<command>"` runs a command string and exits with its status.
 
 ## Persistent Command History
 
-- **Capacity**: Holds up to 16 commands (`HISTORY_CAPACITY`) in `CommandHistory`.
-- **VFS Persistence**: Loaded from and saved to `.nyxara_history`.
+- **Capacity**: Holds up to 16 commands (`HISTORY_CAPACITY`).
+- **VFS Persistence**: `/bin/nsh` loads from and saves to absolute `/.nyxara_history` via `open`/`read`/`write`/`close` syscalls so history stays unified across `cd`.
 - **Duplicate Suppression**: Skips empty commands and consecutive identical entries.

@@ -19,7 +19,7 @@ The script performs four steps:
 
 1. **Optional NyxC compiler check**: Looks for a sibling repository at `../NyxC/Cargo.toml`. If present and `../NyxC/target/debug/nyxc` is missing, it runs `cargo build`. If absent, NyxC programs are skipped cleanly.
 2. **Program discovery**:
-   - Registers built userland ELFs in preferred order (`forktest`, `demo`, `hello`, `echo`, `pwd`, `cat`, `wc`, `env`) when present in `build/<name>.elf`.
+   - Registers built userland ELFs in preferred order (`forktest`, `demo`, `hello`, `echo`, `pwd`, `cat`, `wc`, `env`, `nsh`) when present in `build/<name>.elf`.
    - Auto-discovers any additional C utilities (`userland/*.c`) and modern Rust utilities (`userland/rust/*.rs`, excluding `nyxrt.rs`) with matching `build/<name>.elf` artifacts.
    - Scans `../NyxC/*.nyx` and `../NyxC/Learning-NyxC/*.nyx` when the `nyxc` binary exists, skipping names/aliases already registered.
 3. **Incremental compilation**: Compiles modified `.nyx` files into `build/<name>.elf` via `nyxc build <src> -o <out>`. For numbered examples such as `01_hello`, it can also register short unprefixed aliases (excluding conflicting names and `hello`).
@@ -42,6 +42,7 @@ static PROGRAMS: &[(&str, &[u8])] = &[
     ("cat", include_bytes!("../../build/cat.elf")),
     ("wc", include_bytes!("../../build/wc.elf")),
     ("env", include_bytes!("../../build/env.elf")),
+    ("nsh", include_bytes!("../../build/nsh.elf")),
     ("rhead", include_bytes!("../../build/rhead.elf")),
     ("rhello", include_bytes!("../../build/rhello.elf")),
     ("rstat", include_bytes!("../../build/rstat.elf")),

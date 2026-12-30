@@ -1,6 +1,6 @@
-# Userland: ELF Programs, libc, Rust SDK, `fork`, `execve` & `waitpid`
+# Userland: ELF Programs, libc, Rust SDK, `/bin/nsh`, `fork`, `execve` & `waitpid`
 
-Nyxara runs ELF32 i386 executables as Ring 3 processes, each with a private page directory, 16 KB kernel stack, descriptor table, and working directory. The `int 0x80` syscall layer provides process, file, pipe, directory, and stat operations. User programs can be written in freestanding C (`libc/`), modern `#![no_std]` Rust (`userland/rust/nyxrt.rs`), Assembly, or NyxC.
+Nyxara runs ELF32 i386 executables as Ring 3 processes, each with a private page directory, 16 KB kernel stack, descriptor table, and working directory. The `int 0x80` syscall layer provides process, file, pipe, directory, stat, and shell console operations. User programs can be written in freestanding C (`libc/`), modern `#![no_std]` Rust (`userland/rust/nyxrt.rs`), Assembly, or NyxC.
 
 ## Address Space Layout
 
@@ -8,8 +8,8 @@ Nyxara runs ELF32 i386 executables as Ring 3 processes, each with a private page
 |---|---|
 | `0x00000000 - 0x04000000` | Kernel identity map (shared, supervisor-only; null page guarded) |
 | `0x04000000 - 0x08000000` | User address space: ELF `PT_LOAD` segments, user stack, guard page |
-| `0x07FFE000 - 0x08000000` | User stack (two zeroed writable pages) |
-| `0x07FFD000` | Unmapped stack guard page |
+| `0x07FF8000 - 0x08000000` | User stack (8 zeroed writable pages = 32 KB) |
+| `0x07FF7000` | Unmapped stack guard page |
 | `0xC0000000 - 0xC1000000` | Kernel demand-paging zone (shared) |
 
 User stack layout created at spawn/exec: strings are pushed near `0x08000000`, followed by `[argc][argv ptrs...][NULL][envp ptrs...][NULL]`; `ESP` points at `argc`. `libc/crt0.asm` parses this block, aligns the stack, calls `__libc_start`, stores `environ`, and invokes `main(argc, argv, envp)`.
@@ -29,6 +29,7 @@ At boot, `initrd::init()` copies embedded ELF images into RamFS under `/bin/<nam
 - **Assembly**: `forktest` — forks, child exits 42, parent reaps and exits 0.
 - **C (`userland/*.c` + `libc/`)**: `demo` (self-test covering argv/envp, cwd, files, stat/lseek, pipes/dup2, COW fork, shared offsets, `execve`), plus `hello`, `echo`, `pwd`, `cat`, `wc`, and `env`.
 - **Rust (`userland/rust/*.rs` + `nyxrt.rs`)**: `rhello`, `rstat`, and `rhead`.
+- **Rust Shell (`userland/sh/`)**: `nsh` — primary Ring 3 interactive shell (`/bin/nsh`, ~46 KB stripped), launched and supervised by kernel PID 1. Supports `-c <command>` for non-interactive subshells.
 - **NyxC**: Any programs compiled from the optional sibling repository `../NyxC` (deduplicated against names already registered above).
 
 ## Shared ABI (`include/uapi/` & `rust/src/uapi.rs`)
@@ -48,7 +49,7 @@ Syscall numbers, `struct stat`, `ST_TYPE_*`, and `errno` codes are centralized s
 
 ## Process Life Cycle
 
-- **Spawn (`spawn_elf_args`)**: allocates a task slot, clones a clean kernel page directory, loads ELF segments, maps two stack pages, builds argv/envp stack layout, initializes stdio FDs, copies the parent cwd, and registers a Ring 3 frame.
+- **Spawn (`spawn_elf_args`)**: allocates a task slot, clones a clean kernel page directory, loads ELF segments, maps eight stack pages (32 KB), builds argv/envp stack layout, initializes stdio FDs, copies the parent cwd, and registers a Ring 3 frame.
 - **fork (`EAX=2`, Ring 3 only)**: clones the address space with copy-on-write (`vmm::clone_directory_cow`), retains shared open file descriptions (`FdTable::fork_clone`), copies cwd, and resumes the child with `EAX = 0`. Writes to shared pages trigger page-fault COW breaking; kernel writes to user COW pages break them through writable translation.
 - **execve (`EAX=11`)**: reads path, argv, and envp safely from user memory, loads a fresh ELF image and stack layout into a new address space, switches CR3, releases the old address space, and rewrites the syscall frame to enter Ring 3 at the ELF entry point. Descriptors and cwd are preserved.
 - **exit (`EAX=1`, Ring 3 only)**: closes descriptors, frees the address space, wakes/records status for the parent, reparents or reaps children, and resumes the next ready task without returning through `iret`.
@@ -57,7 +58,10 @@ Syscall numbers, `struct stat`, `ST_TYPE_*`, and `errno` codes are centralized s
 
 ## Shell Integration
 
-Typing a program name (with arguments) or `run <program> [args...]` resolves the binary through `$PATH` or an explicit path, spawns it with the shell arguments as `argv` and current shell variables as `envp`, and blocks in `wait_kernel(pid)` until it exits. Foreground output is captured by the shell pipeline/redirection layer when active.
+At boot, kernel PID 1 launches `/bin/nsh` in Ring 3 and respawns it if it exits or crashes. Inside `/bin/nsh`:
+- Standalone `/bin/*` ELFs (e.g. `hello`, `rhello`, `rstat`, `rhead`, `demo`, `forktest`, NyxC binaries, nested `nsh`), or any command containing `/`, run via real `fork()` + `execve()` + `waitpid()`.
+- Kernel-hosted hardware, network, and Rich-Canvas commands run via `SYS_KERNEL_EXEC` for 1:1 parity with Ring 0; piped/redirected commands still `fork()` and wire FD 0/1 across Ring 0 ↔ Ring 3.
+- Unhandled Ring 3 page faults print `[SEGFAULT] PID ...` and terminate only the offending process (`exit 139`), leaving `/bin/nsh` and the kernel alive.
 
 ## Verification
 

@@ -38,7 +38,11 @@ On error, the dispatcher returns a negative errno value (e.g. `-EFAULT = -14`). 
 | `63` | `SYS_DUP2` | `dup2(oldfd, newfd)` |
 | `106` | `SYS_STAT` | `stat(path, stat_ptr)` |
 | `108` | `SYS_FSTAT` | `fstat(fd, stat_ptr)` |
+| `141` | `SYS_GETDENTS` | `getdents(path, dirent_buf, max_entries)` |
 | `183` | `SYS_GETCWD` | `getcwd(buf, size)` |
+| `240` | `SYS_POLL_EVENT` | `poll_event(event_ptr)` |
+| `241` | `SYS_CONSOLE_CTL` | `console_ctl(op, arg1, arg2)` |
+| `242` | `SYS_KERNEL_EXEC` | `kernel_exec(argc, packed_argv_ptr, packed_len)` |
 
 Unknown syscall numbers return `-ENOSYS` (`-38`).
 
@@ -115,8 +119,25 @@ pub struct Stat {
 
 `stat` resolves relative paths against the calling task's cwd. `fstat` reports console descriptors as `ST_TYPE_CHAR`, pipes as `ST_TYPE_FIFO` with current buffered length, and VFS files with `st_size` and shared `st_offset`.
 
+### `SYS_GETDENTS` (`141`)
+Reads directory entries for `path` (resolved against the calling task's cwd) into an array of `Dirent` structures (`d_type`, `d_size`, `d_name_len`, `d_name[64]`), up to `max_entries`, and returns the number of entries written. Used by `/bin/nsh` tab completion for `/bin` and the current directory.
+
 ### `SYS_GETCWD` (`183`)
 Writes the NUL-terminated task cwd into `buf` and returns the number of bytes written including the NUL terminator. If `size` is too small, returns `-ERANGE` without writing.
+
+### `SYS_POLL_EVENT` (`240`)
+Blocks (yielding while polling `net::poll()` and framebuffer mouse hover/cursor rendering) until a keyboard event or mouse click arrives, then writes a `ShellEvent` (`kind`, `code`, `data_len`, `data[256]`) into user memory and returns `kind`:
+- `EVT_KEY` (`1`): extended keycode matching `hal/keyboard.h`.
+- `EVT_RUN_CMD` (`2`): Rich-Canvas chip action to execute a command string.
+- `EVT_FILL_CMD` (`3`): Rich-Canvas chip action to fill the line editor buffer.
+- `EVT_CLICK_CELL` (`4`): left-click console cell coordinates packed as `cx | (cy << 16)`.
+
+### `SYS_CONSOLE_CTL` (`241`)
+Console control operations for 1:1 visual parity between Ring 3 `/bin/nsh` and the Ring 0 console (works in both VGA text mode and VBE framebuffer mode):
+- `CON_CLEAR` (`1`), `CON_GET_DIMS` (`2`), `CON_GET_CURSOR` (`3`), `CON_SET_CURSOR` (`4`), `CON_SET_COLOR` (`5`), `CON_PUTCHAR_AT` (`6`), `CON_PUTCHAR` (`7`), `CON_IS_RICH` (`8`).
+
+### `SYS_KERNEL_EXEC` (`242`)
+Executes a single pre-parsed kernel-hosted command (`argc`, NUL-separated `packed_argv`, `packed_len`; max 64 args / 4096 bytes) via `commands::execute_direct_argv`. Syncs `cwd` between the calling task and VFS before/after execution, drains redirected/piped FD 0 into `PIPE_STDIN`, and captures stdout into FD 1 when FD 1 is redirected or piped (`PipeWrite`/`VfsFile`).
 
 ## Trap Gate Setup
 

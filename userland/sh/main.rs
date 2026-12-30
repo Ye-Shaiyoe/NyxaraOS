@@ -83,7 +83,7 @@ const MAX_COMP_NAME: usize = 64;
 const MAX_DIRENTS: usize = 64;
 
 const OS_NAME: &str = "NyxaraOS";
-const OS_UNAME_ALL: &str = "NyxaraOS 2.0.0-hybrid #1 SMP i686 GNU/Linux-compat Nyxara";
+const OS_UNAME_ALL: &str = "NyxaraOS 1.6.0-hybrid #1 SMP i686 GNU/Linux-compat Nyxara";
 
 static BUILTIN_COMPLETIONS: &[&str] = &[
     "help",

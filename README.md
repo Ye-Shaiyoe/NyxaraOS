@@ -1,6 +1,6 @@
-# Nyxara OS (`1.5.0-hybrid "Aurora"`)
+# Nyxara OS (`1.6.0-hybrid "Aurora"`)
 
-**A Rust-first 32-bit OS with a Rich-Canvas Shell, persistent NyxFS, and its own companion language (NyxC).**
+**A Rust-first 32-bit OS with a Ring 3 Userland Shell (`/bin/nsh`), Rich-Canvas UI, persistent NyxFS, and its own companion language (NyxC).**
 
 Nyxara bridges low-level hardware control using **C and Assembly** at the Hardware Abstraction Layer (HAL) with the memory safety, expressive abstractions, and type system of **Rust (`no_std`)** at the kernel core and interactive shell level.
 
@@ -17,13 +17,13 @@ Nyxara bridges low-level hardware control using **C and Assembly** at the Hardwa
 
 ```text
                               +-----------------------------+
-                              |        Nyxara Shell         |
-                              |  (Rust Interactive Console) |
+                              |   /bin/nsh (Ring 3 Shell)   |
+                              | (Rust no_std, userland/sh/) |
                               +-----------------------------+
-                                             |
+                                             |  (int 0x80)
                               +-----------------------------+
                               |      Rust Kernel Core       |
-                              | (no_std, VFS, Memory, ACPI) |
+                              | (no_std, VMM, VFS, Net, UI) |
                               +-----------------------------+
                                              |  (FFI Bridge)
                               +-----------------------------+
@@ -63,12 +63,12 @@ Nyxara bridges low-level hardware control using **C and Assembly** at the Hardwa
 * **Kernel Core & Power (`kernel/kmain.c`, `kernel/acpi.c`, `kernel/acpi.h`)**: C kernel handoff into Rust (`nyxara_rust_main`) and ACPI table discovery/control.
 
 ### 3. Rust Core and Subsystems (`rust/`)
-* **Entry Point (`rust/src/lib.rs`)**: `#![no_std]` runtime entry (`nyxara_rust_main`), memory init (`PMM`, `Heap`, `VMM`), banner rendering, and panic handler.
-* **Memory & Process (`rust/src/pmm.rs`, `vmm.rs`, `heap.rs`, `process.rs`, `syscall.rs`, `elf.rs`)**: 32 MB physical frame manager, x86 paging/demand paging, 6 MB kernel heap placed after `kernel_end`, cooperative tasking, `int 0x80` syscalls, and ELF loader.
-* **Storage, VFS & NyxFS (`rust/src/disk.rs`, `vfs.rs`, `fd.rs`, `initrd.rs`, `fs/nyxfs/`)**: ATA disk abstraction, persistent NyxFS filesystem, VFS tree, file descriptor table, and embedded initrd binaries.
+* **Entry Point (`rust/src/lib.rs`)**: `#![no_std]` runtime entry (`nyxara_rust_main`), memory init (`PMM`, `Heap`, `VMM`), banner rendering, panic handler, and PID 1 `init` loop that spawns and supervises `/bin/nsh` in Ring 3 (falling back to `shell::run_shell()` if `/bin/nsh` is absent).
+* **Memory & Process (`rust/src/pmm.rs`, `vmm.rs`, `heap.rs`, `process.rs`, `syscall.rs`, `elf.rs`, `uapi.rs`)**: 32 MB physical frame manager, two-level x86 paging with copy-on-write `fork()`, demand paging, **Ring 3 page-fault isolation (`[SEGFAULT]`)**, 6 MB kernel heap placed after `kernel_end`, round-robin scheduler (16 KB kernel stacks, 32 KB user stacks), `int 0x80` syscalls, centralized UAPI, and ELF32 loader.
+* **Storage, VFS & NyxFS (`rust/src/disk.rs`, `vfs.rs`, `fd.rs`, `initrd.rs`, `fs/nyxfs/`)**: ATA disk abstraction, persistent NyxFS filesystem, VFS tree, refcounted file descriptor table & pipes, and embedded initrd binaries.
 * **Networking (`rust/src/net.rs`)**: Network stack on top of the RTL8139 driver (DHCP, DNS, ARP, ICMP ping, HTTP fetch/server, netcat).
-* **Graphics & UI (`rust/src/framebuffer.rs`, `canvas.rs`, `canvas_core.rs`, `font.rs`, `editor.rs`, `mouse.rs`)**: Linear framebuffer renderer, canvas compositor, built-in text editor, and mouse cursor handling.
-* **Interactive Shell (`rust/src/shell.rs`, `shell_lang.rs`, `line_editor.rs`, `commands/`)**: Command loop, history, pipelines (`|`), redirections (`>`, `>>`, `<`), chaining (`;`, `&&`, `||`), environment variables, and aliases.
+* **Graphics & UI (`rust/src/framebuffer.rs`, `canvas.rs`, `canvas_core.rs`, `font.rs`, `editor.rs`, `mouse.rs`)**: Linear framebuffer renderer, Unified Rich-Canvas compositor, built-in text editor, and mouse cursor handling.
+* **Userland Shell & Runtime (`userland/sh/`, `userland/rust/nyxrt.rs`, `libc/`)**: Primary interactive shell **`/bin/nsh`** running in Ring 3 (`fork`/`pipe`/`dup2`/`execve`/`waitpid`), reusing `rust/src/line_editor.rs`, plus freestanding C and Rust userland SDKs. Kernel-side `rust/src/shell.rs`, `shell_lang.rs`, and `commands/` provide Ring 0 fallback and kernel-hosted hardware/canvas/network commands via `SYS_KERNEL_EXEC`.
 
 ---
 
@@ -94,11 +94,16 @@ Projects/
 │   ├── boot/             # Assembly MBR bootloader and kernel entry
 │   ├── hal/              # C Hardware Abstraction Layer
 │   ├── kernel/           # C kernel routines & ACPI
+│   ├── include/uapi/     # Shared C UAPI headers (syscall, stat, errno)
+│   ├── libc/             # Freestanding C runtime & syscall wrappers
 │   ├── fs/               # Persistent NyxFS filesystem
-│   ├── rust/             # Rust (#![no_std]) kernel core & shell
+│   ├── rust/             # Rust (#![no_std]) kernel core, uapi & fallback shell
 │   ├── tests/            # Host unit tests
 │   ├── tools/            # Build automation scripts (initrd generator)
-│   ├── userland/         # User-space assembly test binaries
+│   ├── userland/         # Ring 3 ELF programs
+│   │   ├── sh/           # Primary Ring 3 Rust shell (/bin/nsh)
+│   │   ├── rust/         # Rust userland SDK (nyxrt.rs) & utilities
+│   │   └── *.c, *.asm    # C & Assembly userland utilities (demo, hello, forktest, ...)
 │   ├── Makefile          # Build definition
 │   └── linker.ld         # Kernel memory layout linker script
 └── NyxC/                 # (Optional) Companion programming language compiler

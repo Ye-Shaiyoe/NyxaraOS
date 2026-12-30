@@ -17,7 +17,7 @@ This document details the lifecycle of Nyxara OS from computer power-on through 
 |    - Initialize VBE Graphics Mode (800x600 / 1024x768 LFB)        |
 |    - Enable Fast A20 Gate via Port 0x92                           |
 |    - Load Temporary GDT & Switch CPU to Protected Mode (CR0.PE)   |
-|    - Far Jump to 32-bit entry (0x10000)                           |
+|    - Far Jump to 32-bit entry (0x200000)                          |
 +-------------------------------------------------------------------+
                                   |
 +-------------------------------------------------------------------+
@@ -46,22 +46,24 @@ This document details the lifecycle of Nyxara OS from computer power-on through 
                                   |
 +-------------------------------------------------------------------+
 | 5. Rust Kernel Core (rust/src/lib.rs)                             |
-|    - pmm::init()      : Bitmap Physical Frame Allocator (4KB)     |
-|    - heap::init()     : 4 MB Dynamic Kernel Heap for `alloc` crate|
+|    - pmm::init()      : Bitmap Physical Frame Allocator (32 MB)   |
+|    - heap::init()     : 6 MB Dynamic Kernel Heap for `alloc`      |
 |    - vmm::init()      : 2-Level Paging, Page Dir (CR3), CR0.PG    |
 |    - syscall::init()  : Register ISR 128 for `int 0x80` traps     |
-|    - vfs::init()      : Initialize RamFS with initial files       |
+|    - vfs::init()      : Initialize RamFS + NyxFS integration      |
+|    - initrd::init()   : Register embedded /bin/* ELFs (incl. nsh) |
 |    - net::init()      : Initialize network configuration & ARP    |
 |    - vmm::test_vmm()  : Self-test identity and demand paging      |
-|    - process::init()  : Start scheduler and Ring 3 demo task      |
+|    - process::init()  : Start round-robin scheduler (PID 1)       |
 +-------------------------------------------------------------------+
                                   |
 +-------------------------------------------------------------------+
-| 6. Interactive Subsystem (rust/src/shell.rs)                      |
-|    - Display ASCII Art Banner & Welcome Information               |
-|    - Enter Read-Eval-Print Loop (REPL)                            |
-|    - Listen for PS/2 Scancodes & Keyboard Inputs                  |
-|    - Execute Built-in Shell Commands & Dispatch Tasks             |
+| 6. Ring 3 Userland Shell (userland/sh/ -> /bin/nsh)               |
+|    - Display ASCII Art Banner & Rich-Canvas Quick Chips           |
+|    - PID 1 spawns /bin/nsh (PID 2) in Ring 3 and supervises it    |
+|    - /bin/nsh runs REPL via SYS_POLL_EVENT / SYS_CONSOLE_CTL      |
+|    - External ELFs via fork/pipe/dup2/execve/waitpid              |
+|    - Fallback to rust/src/shell.rs only if /bin/nsh is absent     |
 +-------------------------------------------------------------------+
 ```
 
@@ -93,4 +95,4 @@ This document details the lifecycle of Nyxara OS from computer power-on through 
 - C `kmain` executes all necessary hardware initialization while interrupts are cleanly managed.
 - After all drivers are verified over COM1 serial logging, `kmain` aligns the stack pointer to a 16-byte boundary complying with the System V i386 ABI before calling `nyxara_rust_main`.
 - Rust takes complete control over system memory allocation, paging tables, VFS state, and console interaction.
-- After VMM self-tests, `process::init()` starts the round-robin scheduler and creates demo tasks, including a Ring 3 task. This demonstrates a privilege transition and `int 0x80`, but does not provide per-process memory isolation. See [Processes, Scheduling, and Ring 3](../kernel/processes.md).
+- After VMM self-tests, `process::init()` starts the round-robin scheduler (PID 1), runs the boot `int 0x80` smoke test, initializes kernel shell state, and spawns `/bin/nsh` in Ring 3 (`spawn_elf_args`). PID 1 waits in a supervision loop and respawns `/bin/nsh` if it exits or faults. See [Processes, Scheduling, and Ring 3](../kernel/processes.md) and [Userland](../kernel/userland.md).
