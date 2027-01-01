@@ -2,6 +2,8 @@
 
 Welcome to the official documentation for **Nyxara OS**, a hybrid Unix-like operating system built from scratch for x86 (32-bit Protected Mode). Nyxara combines low-level hardware control using C and Assembly with the safety, modern abstractions, and expressive design of freestanding Rust (`#![no_std]`).
 
+> Indonesian documentation is available in [`docs-indonesia/`](docs-indonesia/README.md).
+
 ## Documentation Index
 
 ### 1. [System Architecture](architecture/overview.md)
@@ -27,7 +29,11 @@ C-based driver ecosystem interfacing directly with x86 motherboard logic and per
 - [PCI Bus & Network Interface](hal/pci-network.md) - PCI configuration space scanner and Realtek RTL8139 Fast Ethernet driver.
 - [ATA PIO Storage & Disk Wrapper](hal/storage-ata.md) - Primary IDE LBA28 PIO driver (`hal/ata.c`) and Rust block wrapper (`rust/src/disk.rs`).
 
-### 4. [Kernel Subsystems](kernel/overview.md)
+### 4. [Rust Device Drivers](drivers/README.md)
+Pure-Rust (`#![no_std]`) device drivers built on top of PMM, VMM, and x86 port/MMIO primitives.
+- [Rust Device Drivers (`drivers/`)](drivers/README.md) - PCI bus enumerator, Intel E1000 NIC, SATA AHCI 1.0 controller, Sound Blaster 16 ISA audio, QEMU targets, and shell diagnostics.
+
+### 5. [Kernel Subsystems](kernel/overview.md)
 Core operating system logic implemented in safe, idiomatic Rust with explicit FFI bridges.
 - [Kernel Core Overview](kernel/overview.md) - C `kmain` handoff, Rust entry point, and custom panic handler.
 - [CPU Identification (`CPUID`)](kernel/cpu.md) - Processor capability detection, vendor string, and brand string extraction.
@@ -42,22 +48,22 @@ Core operating system logic implemented in safe, idiomatic Rust with explicit FF
 - [Virtual File System (VFS)](kernel/vfs.md) - Inode abstraction, RamFS/NyxFS integration, and device nodes (`/dev/tty`).
 - [ACPI Subsystem & Hardware Topology](kernel/acpi.md) - RSDP/RSDT discovery, MADT APIC topology, CPU counting, and ACPI reboot/poweroff.
 
-### 5. [Network Stack](networking/stack-overview.md)
+### 6. [Network Stack](networking/stack-overview.md)
 Modular TCP/IP networking implementation from link layer to application services.
-- [Stack Architecture Overview](networking/stack-overview.md) - Layered packet processing model and hardware RX/TX ring buffers.
+- [Stack Architecture Overview](networking/stack-overview.md) - Layered packet processing model, dual NIC backend (`e1000` / `rtl8139`), and hardware RX/TX ring buffers.
 - [Protocols (L2–L4)](networking/protocols.md) - Ethernet frames, ARP cache, IPv4 routing, ICMP Ping, UDP, and TCP state machine.
 - [Network Services (L7)](networking/services.md) - DHCP client (DORA), DNS resolver, HTTP client (`curl`), embedded HTTP web server (`httpd`), and Netcat (`nc`).
 
-### 6. [User Interface & Interactive Tools](user-interface/shell.md)
+### 7. [User Interface & Interactive Tools](user-interface/shell.md)
 Interactive command console, Unified Rich-Canvas Terminal, text editor, and graphics engine.
 - [Interactive Shell (`/bin/nsh`)](user-interface/shell.md) - Ring 3 Rust shell (`userland/sh/`), line editor, persistent history (`/.nyxara_history`), pipelines/redirections, variables/aliases, and kernel-bridge dispatch.
 - [Unified Rich-Canvas Terminal](user-interface/rich-canvas.md) - Inline TrueColor widgets, clickable file/action chips, gauges, charts, hex inspector, PPM image viewer, and live shell mouse interactivity.
 - [Shell Commands Reference](user-interface/commands-reference.md) - Comprehensive command-line reference for all built-in commands.
-- [Command Reference (Bahasa Indonesia)](command/README.md) - Panduan command bawaan shell NyxaraOS dalam Bahasa Indonesia.
+- [Command Guide (`command/`)](command/README.md) - Built-in NyxaraOS shell commands guide.
 - [Text Editor (`mway`)](user-interface/editor-mway.md) - Full-screen text editor with keybindings, scrolling, and VFS file persistence.
 - [Graphics & Canvas (`paint`)](user-interface/graphics-paint.md) - Framebuffer engine, mouse-safe cursor compositor, 8x16 font rendering, and interactive painting app.
 
-### 7. [Development & Maintenance](development/build-system.md)
+### 8. [Development & Maintenance](development/build-system.md)
 Engineering workflow, compilation targets, debugging setups, and development standards.
 - [Build System & Linker](development/build-system.md) - `config/` build options, multi-language Makefile targets, binary size check, and `linker.ld` (`0x200000`).
 - [Prerequisites & Toolchain](development/prerequisites.md) - Cross-compilation tools (NASM, GCC, Rust target `i686-unknown-linux-gnu`, QEMU).

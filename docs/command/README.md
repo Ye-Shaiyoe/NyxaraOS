@@ -1,10 +1,10 @@
 # NyxaraOS Commands
 
-Dokumentasi command bawaan shell NyxaraOS.
+Documentation for NyxaraOS built-in shell commands.
 
-> Catatan: VFS saat ini masih berbasis RAM. File dan direktori belum bertahan setelah reboot.
+> Note: The VFS is currently RAM-based. Files and directories do not persist across reboots.
 
-## Bantuan dan informasi sistem
+## Help and System Information
 
 ### `help`
 
@@ -12,7 +12,7 @@ Dokumentasi command bawaan shell NyxaraOS.
 help
 ```
 
-Menampilkan daftar command bawaan shell.
+Displays the list of built-in shell commands.
 
 ### `about`
 
@@ -20,7 +20,7 @@ Menampilkan daftar command bawaan shell.
 about
 ```
 
-Menampilkan informasi umum tentang NyxaraOS, arsitektur kernel, dan komponen sistem.
+Displays general information about NyxaraOS, the kernel architecture, and system components.
 
 ### `sysinfo`
 
@@ -28,7 +28,7 @@ Menampilkan informasi umum tentang NyxaraOS, arsitektur kernel, dan komponen sis
 sysinfo
 ```
 
-Menampilkan informasi status CPU, protected mode, PIT, interrupt, dan serial port.
+Displays CPU status, protected mode, PIT, interrupt, and serial port information.
 
 ### `free` / `meminfo`
 
@@ -37,7 +37,7 @@ free
 meminfo
 ```
 
-Menampilkan penggunaan physical memory, status heap, paging, CR3, mapped pages, dan demand paging.
+Displays physical memory usage, heap status, paging, CR3, mapped pages, and demand paging.
 
 ### `uptime`
 
@@ -45,7 +45,7 @@ Menampilkan penggunaan physical memory, status heap, paging, CR3, mapped pages, 
 uptime
 ```
 
-Menampilkan waktu sistem sejak boot.
+Displays system uptime since boot.
 
 ### `date`
 
@@ -53,7 +53,7 @@ Menampilkan waktu sistem sejak boot.
 date
 ```
 
-Menampilkan tanggal dari RTC/CMOS.
+Displays the current date from RTC/CMOS.
 
 ### `time`
 
@@ -61,7 +61,7 @@ Menampilkan tanggal dari RTC/CMOS.
 time
 ```
 
-Menampilkan waktu dari RTC/CMOS.
+Displays the current time from RTC/CMOS.
 
 ### `clear`
 
@@ -69,9 +69,9 @@ Menampilkan waktu dari RTC/CMOS.
 clear
 ```
 
-Membersihkan layar terminal.
+Clears the terminal screen.
 
-## Direktori dan filesystem
+## Directories and Filesystem
 
 ### `pwd`
 
@@ -79,9 +79,9 @@ Membersihkan layar terminal.
 pwd
 ```
 
-Menampilkan current working directory.
+Displays the current working directory.
 
-Contoh:
+Example:
 
 ```text
 nyxara /projects > pwd
@@ -94,9 +94,9 @@ nyxara /projects > pwd
 cd <directory>
 ```
 
-Berpindah ke direktori lain. Mendukung path absolut, path relatif, `.`, dan `..`.
+Changes to another directory. Supports absolute paths, relative paths, `.`, and `..`.
 
-Contoh:
+Example:
 
 ```text
 cd /
@@ -106,7 +106,7 @@ cd ..
 cd /etc
 ```
 
-Tanpa argumen, `cd` kembali ke root `/`.
+With no argument, `cd` returns to root `/`.
 
 ### `mkdir`
 
@@ -114,9 +114,9 @@ Tanpa argumen, `cd` kembali ke root `/`.
 mkdir <directory>
 ```
 
-Membuat direktori baru. Direktori parent harus sudah ada.
+Creates a new directory. The parent directory must already exist.
 
-Contoh:
+Example:
 
 ```text
 mkdir projects
@@ -129,7 +129,7 @@ mkdir projects/src
 rm <file>
 ```
 
-Menghapus file. Command ini tidak menghapus direktori dan tidak mendukung recursive delete.
+Removes a file. This command does not remove directories and does not support recursive deletion.
 
 ### `rmdir`
 
@@ -137,7 +137,7 @@ Menghapus file. Command ini tidak menghapus direktori dan tidak mendukung recurs
 rmdir <empty-directory>
 ```
 
-Menghapus direktori yang kosong. Root, current directory, dan direktori yang masih berisi file tidak dapat dihapus.
+Removes an empty directory. Root, the current directory, and directories that still contain files cannot be removed.
 
 ### `cp`
 
@@ -145,7 +145,7 @@ Menghapus direktori yang kosong. Root, current directory, dan direktori yang mas
 cp <source> <destination>
 ```
 
-Menyalin file ke path baru. Command menolak tujuan yang sudah ada agar tidak menimpa data secara tidak sengaja. Jika tujuan adalah direktori, nama file sumber digunakan di dalam direktori tersebut.
+Copies a file to a new path. The command rejects an existing destination to avoid accidentally overwriting data. If the destination is a directory, the source filename is used inside that directory.
 
 ### `mv`
 
@@ -153,7 +153,7 @@ Menyalin file ke path baru. Command menolak tujuan yang sudah ada agar tidak men
 mv <source> <destination>
 ```
 
-Memindahkan atau mengganti nama file. Command menolak tujuan yang sudah ada dan hanya bekerja pada file.
+Moves or renames a file. The command rejects an existing destination and only operates on files.
 
 ### `stat`
 
@@ -161,7 +161,7 @@ Memindahkan atau mengganti nama file. Command menolak tujuan yang sudah ada dan 
 stat <path>
 ```
 
-Menampilkan path canonical, tipe inode, dan ukuran path yang diberikan.
+Displays the canonical path, inode type, and size of the given path.
 
 ### `ls`
 
@@ -169,9 +169,9 @@ Menampilkan path canonical, tipe inode, dan ukuran path yang diberikan.
 ls [path]
 ```
 
-Menampilkan isi direktori. Jika path tidak diberikan, command menampilkan isi current directory.
+Lists the contents of a directory. If no path is given, the command lists the current directory.
 
-Contoh:
+Example:
 
 ```text
 ls
@@ -180,7 +180,7 @@ ls /etc
 ls ..
 ```
 
-Direktori ditandai dengan `<DIR>`.
+Directories are marked with `<DIR>`.
 
 ### `cat`
 
@@ -188,9 +188,9 @@ Direktori ditandai dengan `<DIR>`.
 cat <file>
 ```
 
-Menampilkan isi file teks. Jika file berisi data non-teks, isinya ditampilkan dalam format hexadecimal.
+Displays the contents of a text file. If the file contains non-text data, its contents are displayed in hexadecimal format.
 
-Contoh:
+Example:
 
 ```text
 cat readme.txt
@@ -203,9 +203,9 @@ cat /etc/network.conf
 touch <file>
 ```
 
-Membuat file kosong. Jika file sudah ada, isinya dikosongkan.
+Creates an empty file. If the file already exists, its contents are truncated.
 
-Contoh:
+Example:
 
 ```text
 touch notes.txt
@@ -218,9 +218,9 @@ touch projects/notes.txt
 write <file> <text>
 ```
 
-Menulis teks ke file dan menambahkan newline di akhir isi.
+Writes text to a file and appends a newline at the end.
 
-Contoh:
+Example:
 
 ```text
 write notes.txt Hello Nyxara
@@ -233,23 +233,23 @@ cat notes.txt
 mway <file>
 ```
 
-Membuka file menggunakan text editor penuh layar bawaan NyxaraOS.
+Opens a file using NyxaraOS's built-in full-screen text editor.
 
-Shortcut utama di editor:
+Main editor shortcuts:
 
-| Shortcut | Fungsi |
+| Shortcut | Function |
 |---|---|
-| `Ctrl+S` | Simpan file |
-| `Ctrl+Q` | Keluar dari editor |
-| `Shift+Arrow` | Memilih teks |
-| `Shift+Home` | Memilih hingga awal baris |
-| `Shift+End` | Memilih hingga akhir baris |
-| `Backspace` / `Delete` | Menghapus selection |
-| `Ctrl+Arrow` | Berpindah per kata |
-| `Alt+Backspace` | Menghapus kata sebelumnya |
-| `Alt+Delete` | Menghapus kata berikutnya |
+| `Ctrl+S` | Save file |
+| `Ctrl+Q` | Exit editor |
+| `Shift+Arrow` | Select text |
+| `Shift+Home` | Select to start of line |
+| `Shift+End` | Select to end of line |
+| `Backspace` / `Delete` | Delete selection |
+| `Ctrl+Arrow` | Move by word |
+| `Alt+Backspace` | Delete previous word |
+| `Alt+Delete` | Delete next word |
 
-## Shell dan utilitas dasar
+## Shell and Basic Utilities
 
 ### `echo`
 
@@ -257,9 +257,9 @@ Shortcut utama di editor:
 echo <text>
 ```
 
-Menampilkan teks ke terminal.
+Prints text to the terminal.
 
-Contoh:
+Example:
 
 ```text
 echo Hello Nyxara
@@ -271,9 +271,9 @@ echo Hello Nyxara
 color <foreground> <background>
 ```
 
-Mengubah warna foreground dan background terminal. Nilai warna berada pada rentang `0..15`.
+Changes the terminal foreground and background colors. Color values are in the range `0..15`.
 
-Contoh:
+Example:
 
 ```text
 color 15 0
@@ -286,9 +286,9 @@ color 14 1
 calc <a op b>
 ```
 
-Menghitung operasi aritmetika integer.
+Evaluates an integer arithmetic expression.
 
-Contoh:
+Example:
 
 ```text
 calc 10 + 5
@@ -297,9 +297,9 @@ calc 8 * 4
 
 ### `history`
 
-History command tersimpan secara internal di `.nyxara_history` melalui VFS. Navigasi history dilakukan dengan tombol `Up` dan `Down`.
+Command history is stored internally in `.nyxara_history` via the VFS. Navigate history using the `Up` and `Down` keys.
 
-`Ctrl+R` digunakan untuk mencari command sebelumnya berdasarkan teks yang sedang ada di line editor.
+`Ctrl+R` is used to search previous commands based on the text currently in the line editor.
 
 ### `syscall`
 
@@ -307,7 +307,7 @@ History command tersimpan secara internal di `.nyxara_history` melalui VFS. Navi
 syscall
 ```
 
-Menjalankan pengujian system call Unix `int 0x80`, termasuk syscall write dan getpid.
+Runs a test of Unix `int 0x80` system calls, including `write` and `getpid`.
 
 ### `reboot`
 
@@ -315,7 +315,7 @@ Menjalankan pengujian system call Unix `int 0x80`, termasuk syscall write dan ge
 reboot
 ```
 
-Merestart sistem melalui controller keyboard 8042.
+Restarts the system via the 8042 keyboard controller.
 
 ### `panic`
 
@@ -323,15 +323,15 @@ Merestart sistem melalui controller keyboard 8042.
 panic [message]
 ```
 
-Memicu kernel panic secara sengaja untuk menguji panic handler.
+Intentionally triggers a kernel panic to test the panic handler.
 
-Contoh:
+Example:
 
 ```text
 panic test page fault
 ```
 
-Gunakan hanya untuk debugging.
+Use only for debugging.
 
 ### `lalaufetch`
 
@@ -339,7 +339,7 @@ Gunakan hanya untuk debugging.
 lalaufetch
 ```
 
-Menampilkan ringkasan sistem bergaya `fastfetch`, termasuk uptime, penggunaan physical-frame allocator, status paging, resolusi framebuffer aktif, serta identitas CPU asli (vendor string dan brand string dari CPUID, mis. `QEMU Virtual CPU version 2.5+`).
+Displays a `fastfetch`-style system summary, including uptime, physical-frame allocator usage, paging status, active framebuffer resolution, and real CPU identity (vendor string and brand string from CPUID, e.g. `QEMU Virtual CPU version 2.5+`).
 
 ## Networking
 
@@ -352,9 +352,9 @@ ifconfig set <ip> <netmask> <gateway>
 netinfo
 ```
 
-Menampilkan status interface RTL8139 `eth0`, alamat IP, netmask, gateway, DNS, MAC address, dan statistik paket.
+Displays the status of the RTL8139 `eth0` interface, IP address, netmask, gateway, DNS, MAC address, and packet statistics.
 
-Contoh:
+Example:
 
 ```text
 ifconfig eth0
@@ -367,7 +367,7 @@ ifconfig set 192.168.1.20 255.255.255.0 192.168.1.1
 dhcp
 ```
 
-Meminta konfigurasi jaringan secara otomatis melalui DHCP.
+Requests network configuration automatically via DHCP.
 
 ### `dns` / `nslookup`
 
@@ -376,9 +376,9 @@ dns <hostname>
 nslookup <hostname>
 ```
 
-Melakukan resolusi hostname menjadi alamat IPv4 melalui DNS.
+Resolves a hostname to an IPv4 address via DNS.
 
-Contoh:
+Example:
 
 ```text
 dns example.com
@@ -390,9 +390,9 @@ dns example.com
 ping <host>
 ```
 
-Mengirim ICMP echo request ke hostname atau alamat IPv4.
+Sends ICMP echo requests to a hostname or IPv4 address.
 
-Contoh:
+Example:
 
 ```text
 ping 8.8.8.8
@@ -408,10 +408,10 @@ arp -c
 arp clear
 ```
 
-Menampilkan atau membersihkan ARP cache.
+Displays or clears the ARP cache.
 
-- `arp` dan `arp -a`: menampilkan tabel ARP.
-- `arp -c` dan `arp clear`: menghapus semua entry ARP.
+- `arp` and `arp -a`: display the ARP table.
+- `arp -c` and `arp clear`: remove all ARP entries.
 
 ### `netstat`
 
@@ -419,7 +419,7 @@ Menampilkan atau membersihkan ARP cache.
 netstat
 ```
 
-Menampilkan status interface, statistik traffic, jumlah socket TCP, dan jumlah entry ARP.
+Displays interface status, traffic statistics, TCP socket count, and ARP entry count.
 
 ### `curl` / `fetch`
 
@@ -428,9 +428,9 @@ curl <url>
 fetch <url>
 ```
 
-Mengambil konten melalui HTTP menggunakan network stack NyxaraOS.
+Fetches content over HTTP using the NyxaraOS network stack.
 
-Contoh:
+Example:
 
 ```text
 curl http://example.com/
@@ -442,16 +442,16 @@ curl http://example.com/
 httpd [port]
 ```
 
-Menjalankan HTTP server sederhana dari dalam kernel. Port default adalah `8080`.
+Runs a simple HTTP server inside the kernel. The default port is `8080`.
 
-Contoh:
+Example:
 
 ```text
 httpd
 httpd 8000
 ```
 
-Tekan `Ctrl+C` untuk menghentikan server.
+Press `Ctrl+C` to stop the server.
 
 ### `nc`
 
@@ -459,16 +459,16 @@ Tekan `Ctrl+C` untuk menghentikan server.
 nc [-u] <ip> <port>
 ```
 
-Menjalankan client Netcat untuk mengirim payload melalui TCP atau UDP.
+Runs a Netcat client to send payloads over TCP or UDP.
 
-Contoh:
+Example:
 
 ```text
 nc 192.168.1.10 9000
 nc -u 192.168.1.10 9000
 ```
 
-## Memory dan kernel debugging
+## Memory and Kernel Debugging
 
 ### `vmm`
 
@@ -476,9 +476,9 @@ nc -u 192.168.1.10 9000
 vmm <subcommand>
 ```
 
-Mengelola dan menguji Virtual Memory Manager.
+Manages and tests the Virtual Memory Manager.
 
-Subcommand yang tersedia:
+Available subcommands:
 
 ```text
 vmm info
@@ -488,14 +488,14 @@ vmm map <virtual_address> <physical_address>
 vmm fault
 ```
 
-- `vmm info` / `vmm status`: menampilkan status paging, CR3, mapped pages, dan demand paging.
-- `vmm test`: menjalankan pengujian paging dan demand paging.
-- `vmm map`: memetakan virtual address ke physical address.
-- `vmm fault`: memicu page fault secara sengaja.
+- `vmm info` / `vmm status`: displays paging status, CR3, mapped pages, and demand paging.
+- `vmm test`: runs paging and demand paging tests.
+- `vmm map`: maps a virtual address to a physical address.
+- `vmm fault`: intentionally triggers a page fault.
 
-Gunakan `vmm map` dan `vmm fault` hanya untuk debugging kernel.
+Use `vmm map` and `vmm fault` only for kernel debugging.
 
-## Perangkat interaktif
+## Interactive Devices
 
 ### `mouse`
 
@@ -504,9 +504,9 @@ mouse
 mouse test
 ```
 
-Menampilkan status hardware mouse PS/2. Mode `test` menampilkan posisi pointer dan status tombol secara interaktif.
+Displays PS/2 mouse hardware status. The `test` mode interactively displays pointer position and button state.
 
-Tekan `q` atau `Esc` untuk keluar dari mode test.
+Press `q` or `Esc` to exit test mode.
 
 ### `paint`
 
@@ -514,13 +514,13 @@ Tekan `q` atau `Esc` untuk keluar dari mode test.
 paint
 ```
 
-Membuka canvas gambar sederhana menggunakan mouse.
+Opens a simple drawing canvas using the mouse.
 
-- Gerakkan mouse untuk menggambar.
-- Gunakan tombol dan shortcut yang ditampilkan di canvas untuk memilih warna atau membersihkan layar.
-- Tekan `q` atau `Esc` untuk keluar.
+- Move the mouse to draw.
+- Use the buttons and shortcuts shown on the canvas to pick colors or clear the screen.
+- Press `q` or `Esc` to exit.
 
-## Eksekusi Program Userland
+## Userland Program Execution
 
 ### `hello`
 
@@ -528,9 +528,9 @@ Membuka canvas gambar sederhana menggunakan mouse.
 hello
 ```
 
-Mengeksekusi program native `/bin/hello` yang dikompilasi dari bahasa pemrograman NyxC (`NyxC/hello.nyx`). Program berjalan di Ring 3 (userland) dengan virtual address `0x04000000` dan mencetak string output langsung ke console.
+Executes the native `/bin/hello` program compiled from the NyxC programming language (`NyxC/hello.nyx`). The program runs in Ring 3 (userland) at virtual address `0x04000000` and prints its output string directly to the console.
 
-Contoh:
+Example:
 
 ```text
 nyxara / > hello
@@ -543,9 +543,9 @@ Hello from NyxC on NyxaraOS!
 run <program> [args...]
 ```
 
-Mengeksekusi file binary ELF userland dari direktori `/bin/` (atau path eksplisit) dengan argumen dan environment shell saat ini sebagai `argv`/`envp`, serta verbose status PID dan exit code.
+Executes a userland ELF binary from the `/bin/` directory (or an explicit path) with the given arguments and the current shell environment as `argv`/`envp`, along with verbose PID and exit code status.
 
-Contoh:
+Example:
 
 ```text
 nyxara / > run hello
@@ -554,34 +554,34 @@ Hello from NyxC on NyxaraOS!
 'hello' finished with exit code 0.
 ```
 
-## Shortcut line editor shell
+## Line Editor Shell Shortcuts
 
-| Shortcut | Fungsi |
+| Shortcut | Function |
 |---|---|
-| `Up` / `Down` | Navigasi command history |
-| `Left` / `Right` | Memindahkan cursor |
-| `Ctrl+Left` / `Ctrl+Right` | Memindahkan cursor per kata |
-| `Shift+Left` / `Shift+Right` | Memilih teks |
-| `Shift+Home` / `Shift+End` | Memilih hingga batas baris |
-| `Alt+Backspace` | Menghapus kata sebelumnya |
-| `Alt+Delete` | Menghapus kata berikutnya |
-| `Ctrl+A` / `Home` | Ke awal baris |
-| `Ctrl+E` / `End` | Ke akhir baris |
-| `Ctrl+U` | Menghapus seluruh baris |
-| `Ctrl+K` | Menghapus dari cursor hingga akhir baris |
-| `Ctrl+W` | Menghapus kata sebelumnya |
-| `Ctrl+L` | Membersihkan layar dan menggambar ulang input |
+| `Up` / `Down` | Navigate command history |
+| `Left` / `Right` | Move cursor |
+| `Ctrl+Left` / `Ctrl+Right` | Move cursor by word |
+| `Shift+Left` / `Shift+Right` | Select text |
+| `Shift+Home` / `Shift+End` | Select to line boundaries |
+| `Alt+Backspace` | Delete previous word |
+| `Alt+Delete` | Delete next word |
+| `Ctrl+A` / `Home` | Jump to start of line |
+| `Ctrl+E` / `End` | Jump to end of line |
+| `Ctrl+U` | Delete entire line |
+| `Ctrl+K` | Delete from cursor to end of line |
+| `Ctrl+W` | Delete previous word |
+| `Ctrl+L` | Clear screen and redraw input |
 | `Ctrl+R` | Reverse history search |
 | `Tab` | Command/file completion |
-| `Ctrl+C` | Membatalkan input saat ini |
+| `Ctrl+C` | Cancel current input |
 
-## Alias command
+## Command Aliases
 
-| Alias | Command utama |
+| Alias | Primary Command |
 |---|---|
 | `meminfo` | `free` |
 | `netinfo` | `ifconfig` |
 | `nslookup` | `dns` |
 | `fetch` | `curl` |
 
-Jika command tidak dikenali, shell menampilkan pesan error dan menyarankan penggunaan `help`.
+If a command is unrecognized, the shell displays an error message and suggests using `help`.

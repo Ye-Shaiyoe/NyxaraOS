@@ -1,16 +1,16 @@
 # CPU Identification (`rust/src/cpu.rs`)
 
-Modul kecil untuk identifikasi prosesor via instruksi `CPUID`, dipakai `lalaufetch` dan tersedia untuk komponen kernel lain.
+A small module for processor identification via the `CPUID` instruction, used by `lalaufetch` and available to other kernel components.
 
 ## API
 
-| Fungsi | Kembalian | Deskripsi |
+| Function | Return | Description |
 | --- | --- | --- |
-| `available()` | `bool` | Deteksi dukungan CPUID dengan men-toggle EFLAGS ID bit (bit 21) via `pushfd`/`popfd`; flag dikembalikan ke kondisi semula. |
-| `vendor_string()` | `Option<String>` | 12 byte vendor dari leaf `0x0` (register `EBX:EDX:ECX`), mis. `GenuineIntel`. |
-| `brand_string()` | `Option<String>` | 48 byte processor brand dari leaf `0x80000002..0x80000004`, mis. `QEMU Virtual CPU version 2.5+`. `None` bila CPUID tidak ada atau max extended leaf di bawah `0x80000004`. |
+| `available()` | `bool` | Detects CPUID support by toggling the EFLAGS ID bit (bit 21) via `pushfd`/`popfd`; the flags are restored to their original state. |
+| `vendor_string()` | `Option<String>` | 12-byte vendor string from leaf `0x0` (`EBX:EDX:ECX` registers), e.g. `GenuineIntel`. |
+| `brand_string()` | `Option<String>` | 48-byte processor brand string from leaves `0x80000002..0x80000004`, e.g. `QEMU Virtual CPU version 2.5+`. Returns `None` if CPUID is unavailable or the maximum extended leaf is below `0x80000004`. |
 
-## Catatan
+## Notes
 
-- Inline asm memakai sintaks Intel sesuai target `i686-unknown-linux-gnu` (relokasi statis, sehingga `ebx` aman dipakai sebagai operand).
-- Tidak ada state global; tiap panggilan menjalankan `CPUID` ulang (operasi murah, hasil dependen pada CPU fisik).
+- Inline assembly uses Intel syntax matching the `i686-unknown-linux-gnu` target (static relocation, so `ebx` is safe to use as an operand).
+- There is no global state; each call executes `CPUID` again (a cheap operation whose result depends on the physical CPU).

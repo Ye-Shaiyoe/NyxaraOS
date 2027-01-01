@@ -86,7 +86,7 @@ C_OBJS := $(BUILD_DIR)/string.o \
           $(BUILD_DIR)/kmain.o
 
 # Rust Source Files
-RUST_SRCS := $(shell find $(RUST_DIR)/src fs -name '*.rs')
+RUST_SRCS := $(shell find $(RUST_DIR)/src fs drivers -name '*.rs')
 
 # Default Target
 all: $(OS_IMAGE) $(DISK_IMG)
@@ -254,10 +254,23 @@ $(DISK_IMG):
 QEMU_DRIVES := -drive file=$(OS_IMAGE),format=raw,index=0,media=disk -drive file=$(DISK_IMG),format=raw,index=1,media=disk
 QEMU_NET    := -netdev user,id=net0 -device rtl8139,netdev=net0
 QEMU_VGA    := -vga std
+QEMU_EXTRA_DRIVERS := -netdev user,id=net1 -device e1000,netdev=net1 \
+                      -device ich9-ahci,id=ahci \
+                      -drive id=sata0,file=$(DISK_IMG),if=none,format=raw,snapshot=on \
+                      -device ide-hd,drive=sata0,bus=ahci.0 \
+                      -device sb16
 
 # Run in QEMU (GUI)
 run: $(OS_IMAGE) $(DISK_IMG)
 	qemu-system-i386 $(QEMU_DRIVES) $(QEMU_VGA) $(QEMU_NET)
+
+# Run in QEMU with E1000, SATA AHCI, and Sound Blaster 16 enabled
+run-drivers: $(OS_IMAGE) $(DISK_IMG)
+	qemu-system-i386 $(QEMU_DRIVES) $(QEMU_VGA) $(QEMU_EXTRA_DRIVERS)
+
+# Run in QEMU with E1000, SATA AHCI, and SB16 + serial stdio
+run-drivers-serial: $(OS_IMAGE) $(DISK_IMG)
+	qemu-system-i386 $(QEMU_DRIVES) $(QEMU_VGA) -serial stdio $(QEMU_EXTRA_DRIVERS)
 
 # Run in QEMU with Serial output directed to terminal stdio
 run-serial: $(OS_IMAGE) $(DISK_IMG)
@@ -279,4 +292,4 @@ clean:
 clean-disk:
 	rm -f $(DISK_IMG)
 
-.PHONY: all run run-serial run-curses debug clean clean-disk
+.PHONY: all run run-drivers run-drivers-serial run-serial run-curses debug clean clean-disk

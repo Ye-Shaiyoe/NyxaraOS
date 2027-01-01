@@ -165,6 +165,32 @@ All filters read from `[file]` or piped stdin (`|`, `<`):
 
 ---
 
+### Hardware & Rust Drivers
+
+Implemented in `rust/src/commands/drivers.rs` and available in both the Ring 0 fallback shell and Ring 3 `/bin/nsh` (via `SYS_KERNEL_EXEC`). See [Rust Device Drivers](../drivers/README.md) for architecture details.
+
+#### `lspci`
+- **Syntax**: `lspci`
+- **Description**: Lists all PCI functions discovered by `drivers::pci` with bus/slot/function, vendor:device ID, class name, IRQ line, and BAR0/BAR5 base address.
+
+#### `drivers`
+- **Syntax**: `drivers`
+- **Description**: Shows initialization status (`[ACTIVE]` / `[ABSENT]`) for the pure-Rust `e1000`, `ahci`, and `sb16` drivers alongside the currently active network backend (`e1000`, `rtl8139`, or `none`).
+
+#### `e1000`
+- **Syntax**: `e1000`
+- **Description**: Displays Intel 8254x (`e1000`) PCI location, BAR0 MMIO base, IRQ line, link status (`UP`/`DOWN`), MAC address, and RX/TX packet/byte counters.
+
+#### `ahci [info | read <drive_idx> <lba>]`
+- **Syntax**: `ahci`, `ahci info`, or `ahci read <drive_idx> <lba>`
+- **Description**: Displays AHCI controller registers (`ABAR`, version, `CAP`, `PI`) and detected SATA drives (port, model string, sector count, size). With `read`, performs a real 512-byte DMA read (`READ DMA EXT`) from the specified drive index and LBA and prints a 64-byte hex preview.
+
+#### `sb16 [info | beep [freq_hz] [ms] | demo]`
+- **Syntax**: `sb16`, `sb16 info`, `sb16 beep [freq_hz] [ms]`, or `sb16 demo`
+- **Description**: Displays Sound Blaster 16 DSP version, base I/O port, IRQ/DMA channels, `< 16 MiB` DMA buffer address, and IRQ count. `beep` plays a generated triangle-wave tone (defaults: `440` Hz, `200` ms) over 16-bit DMA Channel 5, and `demo` plays a 4-note chime.
+
+---
+
 ### Unified Rich-Canvas, Graphics & Utilities
 
 #### `canvas [subcommand]`

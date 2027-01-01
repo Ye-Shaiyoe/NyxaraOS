@@ -1,3 +1,4 @@
+pub mod drivers;
 pub mod filters;
 pub mod fs;
 pub mod net;
@@ -299,6 +300,12 @@ fn execute_simple_command(cmd: &SimpleCommand) -> i32 {
         "sort" => filters::cmd_sort(argv),
         "uniq" => filters::cmd_uniq(argv),
         "tee" => filters::cmd_tee(argv),
+
+        "lspci" => drivers::cmd_lspci(),
+        "drivers" => drivers::cmd_drivers(),
+        "e1000" => drivers::cmd_e1000(),
+        "ahci" => drivers::cmd_ahci(argv),
+        "sb16" => drivers::cmd_sb16(argv),
 
         "sysinfo" => {
             sys::cmd_sysinfo();

@@ -1,6 +1,6 @@
 # Network Stack Architecture
 
-Nyxara OS implements a complete, zero-dependency TCP/IP network stack written in freestanding Rust (`rust/src/net/`). It operates directly on raw Ethernet frames exchanged with the Realtek RTL8139 Fast Ethernet driver.
+Nyxara OS implements a complete, zero-dependency TCP/IP network stack written in freestanding Rust (`rust/src/net/`). It supports dual hardware backends: the pure-Rust **Intel E1000** driver (`drivers/e1000.rs`, preferred when detected) and the C **Realtek RTL8139** driver (`hal/rtl8139.c`, fallback).
 
 ## Layered Model
 
@@ -26,13 +26,15 @@ Nyxara OS implements a complete, zero-dependency TCP/IP network stack written in
 +-----------------------------------------------------------------+
                                 |
 +-----------------------------------------------------------------+
-|            Hardware Layer (hal/rtl8139.c via FFI)               |
+|   Hardware Layer (drivers/e1000.rs or hal/rtl8139.c via FFI)    |
 +-----------------------------------------------------------------+
 ```
 
-## Hardware-to-Stack FFI Interface
+## Hardware Backend Selection
 
-The Rust networking subsystem interfaces with the C RTL8139 driver via explicit FFI bindings:
+`rust/src/net/mod.rs` checks `drivers::e1000::is_active()` first and falls back to `rtl8139_is_active()` when no E1000 controller is present. Call `net::active_driver_name()` to query the active backend (`"e1000"`, `"rtl8139"`, or `"none"`).
+
+For the RTL8139 fallback, the Rust networking subsystem uses explicit C FFI bindings:
 
 ```rust
 extern "C" {
@@ -70,7 +72,7 @@ During boot, `net::init()` checks for `/etc/network.conf` in the VFS:
 
 Nyxara processes incoming packets via `net::poll_incoming()`:
 
-1. **Hardware Ingestion**: `rtl8139_receive_packet()` pulls the raw frame from the ring buffer.
+1. **Hardware Ingestion**: `e1000::receive_packet()` (when active) or `rtl8139_receive_packet()` pulls the raw frame from the active NIC ring buffer.
 2. **Frame Parsing**: `ethernet::parse_frame()` validates minimum frame size (14 bytes) and extracts `dst_mac`, `src_mac`, and `ethertype`.
 3. **Protocol Demultiplexing**:
    - `ETHERTYPE_ARP` (`0x0806`): Dispatches to `arp::handle_packet()`. Updates local ARP table cache and replies to ARP requests targeting `cfg.ip`.

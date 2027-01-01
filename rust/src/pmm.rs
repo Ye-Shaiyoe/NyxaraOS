@@ -99,29 +99,48 @@ pub fn alloc_frames(count: usize) -> Option<usize> {
     if count == 1 {
         return alloc_frame();
     }
+    alloc_frames_aligned_below(count, 1, usize::MAX)
+}
+
+/// Allocate `count` physically contiguous 4 KB frames aligned to `align_frames`
+/// frames, strictly below `max_addr` (exclusive). Useful for ISA DMA (< 16 MiB)
+/// and hardware buffers that must not cross 64 KiB boundaries.
+pub fn alloc_frames_aligned_below(
+    count: usize,
+    align_frames: usize,
+    max_addr: usize,
+) -> Option<usize> {
+    if count == 0 || align_frames == 0 {
+        return None;
+    }
     unsafe {
-        let mut run_start = 0usize;
-        let mut run_len = 0usize;
-        for frame in 0..TOTAL_FRAMES {
-            let idx = frame / 32;
-            let bit = frame % 32;
-            if (BITMAP[idx] & (1 << bit)) == 0 {
-                if run_len == 0 {
-                    run_start = frame;
+        let max_frame = (max_addr / PAGE_SIZE).min(TOTAL_FRAMES);
+        let mut frame = 0usize;
+        while frame + count <= max_frame {
+            if frame % align_frames != 0 {
+                frame += align_frames - (frame % align_frames);
+                continue;
+            }
+            let mut ok = true;
+            for offset in 0..count {
+                let f = frame + offset;
+                let idx = f / 32;
+                let bit = f % 32;
+                if (BITMAP[idx] & (1 << bit)) != 0 {
+                    ok = false;
+                    frame = f + 1;
+                    break;
                 }
-                run_len += 1;
-                if run_len == count {
-                    for f in run_start..(run_start + count) {
-                        let fi = f / 32;
-                        let fb = f % 32;
-                        BITMAP[fi] |= 1 << fb;
-                        REFS[f] = 1;
-                    }
-                    USED_FRAMES += count;
-                    return Some(run_start * PAGE_SIZE);
+            }
+            if ok {
+                for f in frame..(frame + count) {
+                    let fi = f / 32;
+                    let fb = f % 32;
+                    BITMAP[fi] |= 1 << fb;
+                    REFS[f] = 1;
                 }
-            } else {
-                run_len = 0;
+                USED_FRAMES += count;
+                return Some(frame * PAGE_SIZE);
             }
         }
         None

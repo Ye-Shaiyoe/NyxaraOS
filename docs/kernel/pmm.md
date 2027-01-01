@@ -30,7 +30,8 @@ static mut USED_FRAMES: usize = 0;
 ## Allocation & Reference Counting
 
 - `alloc_frame()` scans the bitmap for the first zero bit within `TOTAL_FRAMES`, marks it used, sets `REFS[frame] = 1`, increments `USED_FRAMES`, and returns the physical address. Returns `None` when out of memory.
-- `alloc_frames(count)` scans for `count` adjacent free frames (used for per-task kernel stacks), marks the run used, sets each refcount to 1, and returns the base physical address.
+- `alloc_frames(count)` scans for `count` adjacent free frames (used for per-task kernel stacks and DMA buffers), marks the run used, sets each refcount to 1, and returns the base physical address.
+- `alloc_frames_aligned_below(count, align_frames, max_addr)` allocates `count` contiguous 4 KB frames aligned to `align_frames` frames and strictly below `max_addr`. Used by the SB16 driver (`drivers/sb16.rs`) to reserve a 32 KiB buffer aligned to 64 KiB below the 16 MiB ISA DMA limit.
 - `retain_frame(addr)` increments `REFS[frame]` for an already allocated frame (saturating); used when COW fork shares a page.
 - `free_frame(addr)` drops one reference: if `REFS[frame] > 1` it only decrements; on the last reference it clears the bitmap bit, zeroes the refcount, and decrements `USED_FRAMES`.
 - `free_frame_raw(addr)` is the internal bitmap-only release used during initialization.

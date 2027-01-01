@@ -15,7 +15,7 @@ Nyxara OS utilizes a multi-language build system orchestrated by GNU Make (`Make
                                                                  |
 [boot/kernel_entry.asm] -- (nasm -f elf32) ---------> [kernel_entry.o]
 [hal/*.c, kernel/*.c] ---- (gcc -m32 freestanding) --> [*.o]      |
-[rust/src/*.rs] ---------- (rustc i686 staticlib) ---> [libnyxara_rust.a]
+[rust/src/*.rs, drivers/*.rs] - (rustc i686 staticlib) ---> [libnyxara_rust.a]
                                                                  |
                                                           (ld -T linker.ld)
                                                                  |
@@ -149,6 +149,8 @@ $(OS_IMAGE): $(BOOT_BIN) $(KERNEL_BIN)
 | **Build OS** | `make` or `make all` | Compiles and links `nyxara.img` (incl. `/bin/nsh` when `BUILD_USERLAND=1`) and creates `nyxara_disk.img` (if missing) |
 | **Generate Initrd** | `make generate-initrd` | Builds userland ELFs (`forktest`, C utils, Rust utils, `nsh.elf`) and runs `python3 tools/generate_initrd.py` |
 | **Run GUI** | `make run` | Rebuilds `nyxara.img` and starts QEMU with standard VGA window and RTL8139 NIC |
+| **Run Drivers (GUI)** | `make run-drivers` | Starts QEMU with Intel E1000, SATA AHCI (`snapshot=on` on `sata0`), and Sound Blaster 16 enabled |
+| **Run Drivers (Serial)** | `make run-drivers-serial` | Same as `run-drivers`, with COM1 output redirected to terminal stdio |
 | **Run Serial** | `make run-serial` | Starts QEMU with COM1 output redirected to terminal stdio |
 | **Run Curses** | `make run-curses` | Starts QEMU directly inside terminal curses mode |
 | **Debug Mode** | `make debug` | Starts QEMU suspended (`-s -S`) waiting for GDB on port 1234 |

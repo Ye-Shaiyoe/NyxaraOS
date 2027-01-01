@@ -50,8 +50,18 @@ unsafe impl Sync for SafeNet {}
 
 static NET_STATE: SafeNet = SafeNet(UnsafeCell::new(None));
 
+pub fn active_driver_name() -> &'static str {
+    if crate::drivers::e1000::is_active() {
+        "e1000"
+    } else if unsafe { rtl8139_is_active() != 0 } {
+        "rtl8139"
+    } else {
+        "none"
+    }
+}
+
 pub fn is_card_active() -> bool {
-    unsafe { rtl8139_is_active() != 0 }
+    crate::drivers::e1000::is_active() || unsafe { rtl8139_is_active() != 0 }
 }
 
 pub fn get_config() -> Option<NetConfig> {
@@ -59,6 +69,9 @@ pub fn get_config() -> Option<NetConfig> {
 }
 
 pub fn get_stats() -> (u32, u32, u32, u32) {
+    if crate::drivers::e1000::is_active() {
+        return crate::drivers::e1000::get_stats();
+    }
     let mut rx_pkts = 0u32;
     let mut tx_pkts = 0u32;
     let mut rx_bytes = 0u32;
@@ -124,12 +137,16 @@ pub fn save_config_to_vfs(cfg: &NetConfig) {
 }
 
 pub fn init() {
-    logln!("[Nyxara Net] Checking RTL8139 status...");
+    logln!("[Nyxara Net] Selecting active network driver...");
     let mut mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
-    let active = is_card_active();
+    let use_e1000 = crate::drivers::e1000::is_active();
+    let active = use_e1000 || unsafe { rtl8139_is_active() != 0 };
 
-    if active {
-        logln!("[Nyxara Net] Reading RTL8139 MAC...");
+    if use_e1000 {
+        logln!("[Nyxara Net] Using pure-Rust Intel E1000 backend.");
+        mac = crate::drivers::e1000::get_mac();
+    } else if active {
+        logln!("[Nyxara Net] Using RTL8139 backend.");
         unsafe {
             rtl8139_get_mac(mac.as_mut_ptr());
         }
@@ -196,8 +213,11 @@ pub fn init() {
 }
 
 pub fn send_raw(bytes: &[u8]) -> Result<(), &'static str> {
+    if crate::drivers::e1000::is_active() {
+        return crate::drivers::e1000::send_packet(bytes);
+    }
     if !is_card_active() {
-        return Err("RTL8139 inactive");
+        return Err("Network card inactive");
     }
     let res = unsafe { rtl8139_send_packet(bytes.as_ptr(), bytes.len() as u32) };
     if res < 0 {
@@ -267,10 +287,19 @@ pub fn poll() {
         None => return,
     };
 
-    let mut rx_buf = [0u8; 1536];
+    let mut rx_buf = [0u8; 2048];
+    let use_e1000 = crate::drivers::e1000::is_active();
 
-    while unsafe { rtl8139_has_packet() != 0 } {
-        let n = unsafe { rtl8139_receive_packet(rx_buf.as_mut_ptr(), 1536) };
+    while if use_e1000 {
+        crate::drivers::e1000::has_packet()
+    } else {
+        unsafe { rtl8139_has_packet() != 0 }
+    } {
+        let n = if use_e1000 {
+            crate::drivers::e1000::receive_packet(&mut rx_buf) as i32
+        } else {
+            unsafe { rtl8139_receive_packet(rx_buf.as_mut_ptr(), 1536) }
+        };
         if n <= 0 {
             break;
         }

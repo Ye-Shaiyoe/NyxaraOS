@@ -9,6 +9,8 @@ pub mod commands;
 pub mod config;
 pub mod cpu;
 pub mod disk;
+#[path = "../../drivers/mod.rs"]
+pub mod drivers;
 pub mod editor;
 pub mod elf;
 pub mod fd;
@@ -116,6 +118,8 @@ pub extern "C" fn nyxara_rust_main() -> ! {
     vga::clear_screen();
     logln!("[Rust] Initializing syscall layer...");
     syscall::init();
+    logln!("[Rust] Initializing Rust hardware drivers (PCI, E1000, AHCI, SB16)...");
+    drivers::init();
     logln!("[Rust] Detecting ATA storage...");
     disk::init();
     if disk::is_available() {
